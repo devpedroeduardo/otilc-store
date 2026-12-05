@@ -8,6 +8,7 @@ import { Gallery } from '@/components/gallery';
 import { BoltIcon, ClockIcon, ShieldIcon, SparkIcon } from '@/components/icons';
 import { ProductCard, pieceNumber } from '@/components/product-card';
 import { ApiError, getProduct, getProducts } from '@/lib/api';
+import { getBrand } from '@/lib/brand';
 import { PageTransition, ViewTransition } from '@/components/view-transition';
 
 export const dynamic = 'force-dynamic';
@@ -33,6 +34,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 export default async function ProductPage({ params }: { params: Params }) {
+  const { features } = getBrand();
   const product = await load((await params).slug);
   // "Mais peças" é um extra: se a lista falhar, a página do produto continua de pé.
   const related = await getProducts({ categoria: product.category.slug, pagina: 1 })
@@ -72,13 +74,15 @@ export default async function ProductPage({ params }: { params: Params }) {
                   <SparkIcon /> Peça única
                 </span>
               </div>
-              <div className="cond-box">
-                <div className="label">
-                  <span className="muted">Condição</span>
-                  <strong>{conditionLabel(product.condition)}</strong>
+              {features.condition && (
+                <div className="cond-box">
+                  <div className="label">
+                    <span className="muted">Condição</span>
+                    <strong>{conditionLabel(product.condition)}</strong>
+                  </div>
+                  <Condition value={product.condition} large />
                 </div>
-                <Condition value={product.condition} large />
-              </div>
+              )}
               {product.note && <p className="note">“{product.note}”</p>}
               {product.description && <p className="desc">{product.description}</p>}
               <AddToCart product={product} />
@@ -123,7 +127,7 @@ export default async function ProductPage({ params }: { params: Params }) {
               <div className="grid" style={{ paddingTop: 0 }}>
                 {related.map((p) => (
                   <ViewTransition key={p.slug}>
-                    <ProductCard product={p} />
+                    <ProductCard product={p} showCondition={features.condition} />
                   </ViewTransition>
                 ))}
               </div>

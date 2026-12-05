@@ -12,7 +12,8 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333';
 
 type FieldErrors = Partial<Record<'name' | 'email' | 'phone', string>>;
 
-export function Checkout() {
+/** `eyeSrc` só vem quando a marca liga o olho vivo; sem ele, o estado vazio fica sem imagem. */
+export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
   const router = useRouter();
   const { lines, subtotalCents, remove, clear, ready } = useCart();
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -43,8 +44,10 @@ export function Checkout() {
   if (lines.length === 0) {
     return (
       <div className="empty-state">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="brand-eye-static" src="/brand/eye.webp" alt="" width={900} height={712} />
+        {eyeSrc && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="brand-eye-static" src={eyeSrc} alt="" width={900} height={712} />
+        )}
         <h2>Seu carrinho está vazio</h2>
         <p>As peças são únicas. Quando uma te chamar a atenção, ela vem para cá.</p>
         <Link href="/#pecas" className="btn btn-solid">

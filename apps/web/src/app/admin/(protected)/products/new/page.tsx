@@ -2,6 +2,7 @@ import { AdminReveal } from '@/components/view-transition';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { adminApi } from '@/lib/admin-api';
+import { getBrand } from '@/lib/brand';
 import { ProductEditor } from '@/components/admin/product-editor';
 import { ArrowIcon } from '@/components/icons';
 import { canRole } from '@otilc/shared';
@@ -23,7 +24,7 @@ export default async function NewProductPage() {
             </p>
           </div>
         </div>
-        <ProductEditor role={user.role} create />
+        <ProductEditor role={user.role} create showCondition={getBrand().features.condition} />
       </div>
     </AdminReveal>
   );

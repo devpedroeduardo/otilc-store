@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { AdminNav } from '@/components/admin/admin-nav';
 import { adminApi } from '@/lib/admin-api';
+import { brandAsset, getBrand } from '@/lib/brand';
 export default async function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
   const session = await adminApi.session((await cookies()).toString());
   if (!session) redirect('/admin/login');
@@ -16,9 +17,18 @@ export default async function ProtectedAdminLayout({ children }: { children: Rea
     count(() => adminApi.alerts({ situacao: 'abertos', porPagina: 1 }, cookie)),
     count(() => adminApi.orders('PENDING_PAYMENT', cookie)),
   ]);
+  const brand = getBrand();
   return (
     <div className="admin-shell">
-      <AdminNav user={session} openAlerts={openAlerts} pendingOrders={pendingOrders} />
+      <AdminNav
+        user={session}
+        brand={{
+          ariaLabel: brand.copy.adminAriaLabel,
+          logo: brandAsset(brand, brand.assets.logoSmall),
+        }}
+        openAlerts={openAlerts}
+        pendingOrders={pendingOrders}
+      />
       <main id="conteudo" className="admin-main">
         {children}
       </main>

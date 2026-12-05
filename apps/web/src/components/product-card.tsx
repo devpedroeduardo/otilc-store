@@ -17,12 +17,15 @@ export function ProductCard({
   priority,
   wide,
   morph = true,
+  showCondition = true,
 }: {
   product: ProductListItemDto;
   priority?: boolean;
   wide?: boolean;
   /** Foto que vira a foto grande do produto ao navegar. Desligue onde o card é só ilustração. */
   morph?: boolean;
+  /** A marca pode esconder a condição; quem renderiza no servidor passa o valor da marca. */
+  showCondition?: boolean;
 }) {
   const out = product.status !== 'ACTIVE';
   const num = pieceNumber(product.slug);
@@ -62,7 +65,7 @@ export function ProductCard({
         <h3>{product.name}</h3>
         <div className="row">
           <span className="price">{formatBRL(product.priceCents)}</span>
-          <Condition value={product.condition} />
+          {showCondition && <Condition value={product.condition} />}
         </div>
         {product.sizes.length > 0 && (
           <span className="size-tags" aria-label={`Tamanhos: ${product.sizes.join(', ')}`}>

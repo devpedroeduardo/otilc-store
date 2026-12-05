@@ -9,7 +9,8 @@ import { ArrowIcon } from '@/components/icons';
 import { ProductCard } from '@/components/product-card';
 import { getCategories, getProducts } from '@/lib/api';
 import { PageTransition, ViewTransition } from '@/components/view-transition';
-import { LiveEye } from '@/components/live-eye';
+import { LiveEye } from '@/components/live-eye-lazy';
+import { brandAsset, getBrand } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,9 @@ const SORTS: { value: CatalogSort; label: string }[] = [
 type Search = Promise<{ categoria?: string; ordem?: string }>;
 
 export default async function Home({ searchParams }: { searchParams: Search }) {
+  const brand = getBrand();
+  const { copy, features } = brand;
+  const eye = features.liveEye ? brand.assets.eye : undefined;
   const params = await searchParams;
   const ordem = catalogSortSchema.safeParse(params.ordem).data ?? 'destaque';
   const categoria =
@@ -80,20 +84,26 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
   return (
     <PageTransition>
       <div>
-        <section className="hero" aria-labelledby="titulo-hero">
+        <section
+          className={features.liveEye ? 'hero' : 'hero hero-plain'}
+          aria-labelledby="titulo-hero"
+        >
           <div className="wrap">
             <div className="hero-copy">
               <span className="drop-tag">
                 <span className="dot" aria-hidden="true" />
-                Drop 00 no ar
+                {copy.heroTag}
               </span>
               <h1 id="titulo-hero">
-                Veja <em className="chrome-text">além.</em>
+                {copy.heroTitle}
+                {copy.heroHighlight && (
+                  <>
+                    {' '}
+                    <em className="chrome-text">{copy.heroHighlight}</em>
+                  </>
+                )}
               </h1>
-              <p className="lede">
-                Streetwear seminovo, garimpado peça por peça. Cada item tem uma unidade só, com a
-                condição medida de 0 a 10 e pagamento por Pix.
-              </p>
+              <p className="lede">{copy.heroLede}</p>
               <div className="hero-actions">
                 <a href="#pecas" className="btn btn-solid">
                   Ver as peças <ArrowIcon />
@@ -104,9 +114,11 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
               </div>
             </div>
 
-            <div className="hero-eye">
-              <LiveEye variant="hero" />
-            </div>
+            {features.liveEye && (
+              <div className="hero-eye">
+                <LiveEye variant="hero" />
+              </div>
+            )}
           </div>
         </section>
 
@@ -168,14 +180,16 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
 
           {catalog.items.length === 0 ? (
             <div className="empty-state">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                className="brand-eye-static"
-                src="/brand/eye.webp"
-                alt=""
-                width={900}
-                height={712}
-              />
+              {eye && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  className="brand-eye-static"
+                  src={brandAsset(brand, eye)}
+                  alt=""
+                  width={900}
+                  height={712}
+                />
+              )}
               <h2>Nada por aqui ainda</h2>
               <p>Nenhuma peça nesta categoria por enquanto. Veja o drop completo.</p>
               <Link scroll={false} href={href({ categoria: undefined })} className="btn btn-ghost">
@@ -189,6 +203,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
                   <ProductCard
                     product={p}
                     priority={i < 4}
+                    showCondition={features.condition}
                     wide={i === 0 && ordem === 'destaque' && p.featured && p.status === 'ACTIVE'}
                   />
                 </ViewTransition>

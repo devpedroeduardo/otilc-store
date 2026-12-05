@@ -123,7 +123,16 @@ STORE_BRAND=demo docker compose up --build        # API em contêiner com a marc
 STORE_BRAND=demo docker compose run --rm seed     # seed da demo no banco do compose
 ```
 
-No `npm run dev`, ponha `STORE_BRAND=demo` no `apps/api/.env`. A marca muda o e-mail de confirmação e a descrição do Pix no Mercado Pago. A loja ainda mostra textos, cores e logo da OTILC até a spec-039.
+No `npm run dev`, ponha `STORE_BRAND=demo` no `apps/api/.env`. A marca muda o e-mail de confirmação e a descrição do Pix no Mercado Pago.
+
+A loja (`apps/web`) lê o mesmo `STORE_BRAND` no servidor e troca textos, logo, cores, fontes e ícones. Na Loja Demo, nenhuma tela da loja ou do painel cita a OTILC. O olho vivo, a condição da peça e a história da marca também ficam desligados nela. Para subir a loja como demo, ponha a variável no `apps/web/.env.local` (o `.env.example` tem a linha) ou passe na hora:
+
+```bash
+STORE_BRAND=demo npm run dev -w @otilc/web
+STORE_BRAND=demo npm run build -w @otilc/web   # um build por marca
+```
+
+A marca entra no build, então cada marca tem o seu. Use o mesmo valor na API e na loja. O `Dockerfile` da loja ainda não recebe `STORE_BRAND` (isso fica para a spec de deploy da demo), então a loja que sobe pelo `docker compose` sai com a cara da OTILC, mesmo com a API e o seed da demo. Para ver a Loja Demo completa, suba a API pelo compose e a loja pelos comandos acima. As imagens ficam em `apps/web/public/brands/<marca>/`, e as peças da demo em `apps/web/public/products/demo/`. O E2E da demo roda com `STORE_BRAND=demo npm run test:e2e:web` e confere as telas da loja e do painel contra menções à OTILC.
 
 Nesse modo o Pix fica desligado, como no `npm run dev` sem credenciais. Não rode junto com `npm run dev`, porque os dois usam as mesmas portas.
 

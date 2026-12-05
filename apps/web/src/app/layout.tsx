@@ -1,29 +1,43 @@
 import type { Metadata, Viewport } from 'next';
 import { CartProvider } from '@/components/cart-context';
+import { brandAsset, brandFontsHref, cartStorageKey, getBrand, paletteCss } from '@/lib/brand';
 import './globals.css';
 
-export const metadata: Metadata = {
-  title: { default: 'OTILC · Veja além', template: '%s · OTILC' },
-  description: 'Loja da OTILC. Peças selecionadas, com estoque em tempo real e pagamento via Pix.',
-  icons: { icon: '/brand/favicon-32.png', apple: '/brand/apple-touch-icon.png' },
-};
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  const { copy, assets } = brand;
+  return {
+    title: { default: copy.siteTitle, template: copy.siteTitleTemplate },
+    description: copy.siteDescription,
+    icons: {
+      icon: brandAsset(brand, assets.favicon),
+      apple: brandAsset(brand, assets.appleTouchIcon),
+    },
+  };
+}
 
-export const viewport: Viewport = { themeColor: '#09090a' };
+export function generateViewport(): Viewport {
+  return { themeColor: getBrand().palette.themeColor };
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const brand = getBrand();
+  const fonts = brandFontsHref(brand);
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" data-brand={brand.slug}>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..100,400..900&family=Instrument+Serif:ital@0;1&family=Space+Mono:wght@400;700&display=swap"
-        />
+        <style dangerouslySetInnerHTML={{ __html: paletteCss(brand) }} />
+        {fonts && (
+          <>
+            <link rel="preconnect" href="https://fonts.googleapis.com" />
+            <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+            {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+            <link rel="stylesheet" href={fonts} />
+          </>
+        )}
       </head>
       <body>
-        <CartProvider>{children}</CartProvider>
+        <CartProvider storageKey={cartStorageKey(brand)}>{children}</CartProvider>
       </body>
     </html>
   );
