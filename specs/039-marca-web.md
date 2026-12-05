@@ -64,7 +64,7 @@ Os nomes vêm do `demo-00.json` da 038. Os arquivos ficam em `apps/web/public/pr
 ### CI
 
 - Em `.github/workflows/ci.yml`, os jobs `build` e `e2e-web` ganham matriz `STORE_BRAND: [otilc, demo]`. Na demo, o `e2e-web` roda o seed demo e só o `marca-demo.spec.ts`. A checagem do build da demo entra no job `build`.
-- Continuam 8 jobs, todos verdes. É mudança de workflow autorizada por esta spec. A Forja faz a segunda revisão dessa parte.
+- O workflow continua com 8 jobs. No PR aparecem 11 checks, porque `build`, `e2e-web` e `compose` rodam nas duas marcas. Todos verdes. É mudança de workflow autorizada por esta spec. A Forja faz a segunda revisão dessa parte.
 
 ## Arquivos permitidos
 
@@ -74,6 +74,7 @@ Somente estes caminhos podem ser criados ou alterados:
 - `apps/web/public/brand/**` (mover para `public/brands/otilc/`), `apps/web/public/brands/**` (novo) e `apps/web/public/products/demo/**` (novo)
 - `apps/web/.env.example`
 - `apps/web/next.config.ts`, só se a marca no build exigir
+- `turbo.json` (só `STORE_BRAND` na env do build, para o cache não devolver o build de outra marca)
 - `e2e/**` e `playwright.config.ts` (projeto ou env da demo)
 - `.github/workflows/ci.yml` (só a matriz de `build` e `e2e-web` e a checagem do build da demo)
 - `README.md` (como subir a web como Loja Demo)
@@ -96,7 +97,7 @@ Somente estes caminhos podem ser criados ou alterados:
 - [ ] Unitários (vitest) dos blocos ligados pela config: condição, olho vivo e história da marca, ligados e desligados.
 - [ ] Build da demo: nenhum arquivo em `apps/web/.next/static` casa com `/OTILC/i` ou `/veja além/i`.
 - [ ] Imagens do seed demo existem para todo produto do `demo-00.json`, nas versões 400 e 800.
-- [ ] CI com os 8 jobs verdes no PR; `build` e `e2e-web` verdes nas duas marcas.
+- [ ] CI verde no PR (8 jobs, 11 checks); `build` e `e2e-web` verdes nas duas marcas.
 - [ ] `npm run format:check && npm run typecheck && npm test && npm run test:e2e:web` verdes.
 
 ## Notas para o revisor
