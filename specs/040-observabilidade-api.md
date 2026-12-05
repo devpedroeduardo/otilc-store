@@ -63,6 +63,7 @@ Toda linha de log da API sai em JSON. Cada linha de uma requisição traz o mesm
 - Dependência nova: `@sentry/nestjs`, com justificativa no PR. A alternativa considerada é o GlitchTip, que aceita o mesmo SDK; trocar depois é só trocar o DSN.
 - Sem `SENTRY_DSN`, o `Sentry.init` não é chamado. Dev, testes e CI rodam sem rede.
 - Configuração: `sendDefaultPii: false`, `tracesSampleRate: 0`, release de `RENDER_GIT_COMMIT` quando existir, ambiente de `NODE_ENV`. Os breadcrumbs de console e HTTP não levam URL com query nem corpo.
+  - Desvio aprovado pela Bússola (2026-12-05): o `@sentry/nestjs` 11.23 não tem mais `sendDefaultPii`. No lugar dele entra `dataCollection` com tudo desligado (usuário, cookies, cabeçalhos, corpos, query e variáveis de frame), e um teste com o SDK real e transporte falso prova que o evento de um 5xx sai sem cookie, cabeçalho, corpo, query nem usuário.
 - `beforeSend` remove `request.cookies`, `request.headers`, `request.data`, `request.query_string` e `user`, e passa mensagens e `extra` pelo mesmo redact dos logs.
 - Vão para o Sentry: exceções não tratadas, respostas 5xx e falhas de rodada de job (com as tags `job` e `run_id`). Erros 4xx não vão. Todo evento de requisição leva a tag `correlation_id`.
 - O corpo das respostas de erro da API não muda. O id só sai no cabeçalho.
