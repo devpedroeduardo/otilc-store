@@ -3,6 +3,7 @@ import {
   API_PORT,
   API_URL,
   assertE2EDatabaseUrl,
+  E2E_BRAND,
   E2E_DATABASE_URL,
   WEB_PORT,
   WEB_URL,
@@ -16,6 +17,10 @@ assertE2EDatabaseUrl(E2E_DATABASE_URL);
  */
 export default defineConfig({
   testDir: './e2e',
+  // Na Loja Demo (STORE_BRAND=demo) roda só o spec que prova a marca; na OTILC, tudo menos ele.
+  ...(E2E_BRAND === 'demo'
+    ? { testMatch: /marca-demo\.spec\.ts$/ }
+    : { testIgnore: /marca-demo\.spec\.ts$/ }),
   outputDir: './e2e/.results/test-results',
   globalSetup: './e2e/global-setup.ts',
   // Os testes compartilham o estoque do mesmo banco: um de cada vez.
@@ -47,20 +52,28 @@ export default defineConfig({
         DATABASE_URL: E2E_DATABASE_URL,
         WEB_ORIGIN: WEB_URL,
         ORDER_HOLD_MINUTES: '30',
+        STORE_BRAND: E2E_BRAND,
       },
     },
     {
       // O cache de fetch do Next guardaria IDs de um seed anterior: começa vazio a cada execução.
-      command: `rm -rf .next/cache/fetch-cache && npx next dev -p ${WEB_PORT}`,
+      // Na Loja Demo a loja sobe como em produção (build + start): o `next dev` escreve no HTML
+      // o caminho dos arquivos de código (que leva o nome do repositório) e o nome do cookie, e o
+      // spec da marca procura menções à OTILC no HTML servido.
+      command:
+        E2E_BRAND === 'demo'
+          ? `rm -rf .next && npx next build && npx next start -p ${WEB_PORT}`
+          : `rm -rf .next/cache/fetch-cache && npx next dev -p ${WEB_PORT}`,
       cwd: './apps/web',
       url: WEB_URL,
       reuseExistingServer: false,
-      timeout: 180_000,
+      timeout: E2E_BRAND === 'demo' ? 300_000 : 180_000,
       // Variáveis do processo têm precedência sobre o .env.local.
       env: {
         API_URL,
         NEXT_PUBLIC_API_URL: API_URL,
         NEXT_PUBLIC_ADMIN_MOCK: '0',
+        STORE_BRAND: E2E_BRAND,
         NEXT_TELEMETRY_DISABLED: '1',
       },
     },

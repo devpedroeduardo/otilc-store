@@ -7,6 +7,9 @@ export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3006);
 export const API_URL = `http://localhost:${API_PORT}`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 
+/** Marca da execução: `STORE_BRAND=demo` sobe API e loja como Loja Demo (spec-039). */
+export const E2E_BRAND: 'otilc' | 'demo' = process.env.STORE_BRAND === 'demo' ? 'demo' : 'otilc';
+
 /** Banco exclusivo dos testes E2E do navegador. */
 export const E2E_DATABASE_URL =
   process.env.E2E_DATABASE_URL ?? 'postgres://otilc:otilc@localhost:5432/otilc_test_e2e';
