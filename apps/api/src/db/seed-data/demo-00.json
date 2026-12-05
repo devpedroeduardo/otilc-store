@@ -1,0 +1,111 @@
+{
+  "drop": "demo",
+  "categories": [
+    { "id": "camisetas", "name": "Camisetas" },
+    { "id": "moletons", "name": "Moletons" },
+    { "id": "calcas", "name": "Calças" },
+    { "id": "acessorios", "name": "Acessórios" }
+  ],
+  "products": [
+    {
+      "no": "01",
+      "cat": "camisetas",
+      "name": "Camiseta Básica Branca",
+      "brand": "Loja Demo",
+      "size": "M",
+      "price": 79,
+      "cond": null,
+      "img": "demo/camiseta-branca",
+      "feature": true
+    },
+    {
+      "no": "02",
+      "cat": "camisetas",
+      "name": "Camiseta Básica Preta",
+      "brand": "Loja Demo",
+      "size": "G",
+      "price": 79,
+      "cond": null,
+      "img": "demo/camiseta-preta"
+    },
+    {
+      "no": "03",
+      "cat": "camisetas",
+      "name": "Camiseta Listrada",
+      "brand": "Loja Demo",
+      "size": "M",
+      "price": 89,
+      "cond": null,
+      "img": "demo/camiseta-listrada"
+    },
+    {
+      "no": "04",
+      "cat": "moletons",
+      "name": "Moletom Canguru Cinza",
+      "brand": "Loja Demo",
+      "size": "G",
+      "price": 189,
+      "cond": null,
+      "img": "demo/moletom-cinza",
+      "feature": true
+    },
+    {
+      "no": "05",
+      "cat": "moletons",
+      "name": "Moletom Gola Careca Azul",
+      "brand": "Loja Demo",
+      "size": "M",
+      "price": 169,
+      "cond": null,
+      "img": "demo/moletom-azul"
+    },
+    {
+      "no": "06",
+      "cat": "calcas",
+      "name": "Calça Jogger Preta",
+      "brand": "Loja Demo",
+      "size": "40",
+      "price": 149,
+      "cond": null,
+      "img": "demo/calca-jogger"
+    },
+    {
+      "no": "07",
+      "cat": "calcas",
+      "name": "Calça Sarja Bege",
+      "brand": "Loja Demo",
+      "size": "42",
+      "price": 159,
+      "cond": null,
+      "img": "demo/calca-sarja"
+    },
+    {
+      "no": "08",
+      "cat": "calcas",
+      "name": "Bermuda Moletom Cinza",
+      "brand": "Loja Demo",
+      "size": "M",
+      "price": 99,
+      "cond": null,
+      "img": "demo/bermuda-cinza"
+    },
+    {
+      "no": "09",
+      "cat": "acessorios",
+      "name": "Boné Aba Curva Preto",
+      "brand": "Loja Demo",
+      "price": 69,
+      "cond": null,
+      "img": "demo/bone-preto"
+    },
+    {
+      "no": "10",
+      "cat": "acessorios",
+      "name": "Gorro de Tricô Cinza",
+      "brand": "Loja Demo",
+      "price": 59,
+      "cond": null,
+      "img": "demo/gorro-cinza"
+    }
+  ]
+}
