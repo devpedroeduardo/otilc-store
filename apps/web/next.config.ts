@@ -14,9 +14,11 @@ const nextConfig: NextConfig = {
   // Valor fixo no build: sem isso o mock do admin (com nomes de outra marca) iria no JS servido.
   env: { NEXT_PUBLIC_ADMIN_MOCK: process.env.NEXT_PUBLIC_ADMIN_MOCK ?? '0' },
   webpack(config, { isServer, webpack }) {
-    // spec-039: o pacote de marca fica fora do JS do navegador (ver o stub).
+    // spec-039: o pacote de marca fica fora do JS do navegador (ver o stub). Este hook vale só
+    // para o webpack: com `--turbopack` ele é ignorado e o pacote de todas as marcas volta ao JS
+    // do navegador. O passo de CI que procura a OTILC em `.next/static` pega essa regressão.
     if (!isServer) {
-      const stub = path.resolve(process.cwd(), 'src/lib/shared-brand-client-stub.ts');
+      const stub = path.resolve(process.cwd(), 'src/lib/shared-brand-client-stub.js');
       config.plugins.push(
         new webpack.NormalModuleReplacementPlugin(
           /^\.\/brand$/,
