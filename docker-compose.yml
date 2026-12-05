@@ -2,6 +2,7 @@
 #   docker compose up -d db       -> só o Postgres (para rodar API e loja com npm run dev)
 #   docker compose up --build     -> tudo em contêineres, com o Pix desligado
 #   docker compose run --rm seed  -> carrega o Drop 00 e APAGA os dados do banco, inclusive pedidos
+#   STORE_BRAND=demo docker compose ... -> API e seed da Loja Demo (padrão: otilc)
 services:
   db:
     image: postgres:16-alpine
@@ -54,6 +55,7 @@ services:
     environment:
       NODE_ENV: development
       DATABASE_URL: postgres://otilc:otilc@db:5432/otilc
+      STORE_BRAND: ${STORE_BRAND:-otilc}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -67,6 +69,7 @@ services:
       DATABASE_URL: postgres://otilc:otilc@db:5432/otilc
       WEB_ORIGIN: http://localhost:3000
       PORT: 3333
+      STORE_BRAND: ${STORE_BRAND:-otilc}
     ports:
       - '3333:3333'
     healthcheck:

@@ -100,6 +100,18 @@ docker compose run --rm seed            # opcional: carrega as 17 peças do Drop
 
 O `up` cria as tabelas e não mexe nos dados, mesmo repetido, então a loja começa vazia até você rodar o seed. O seed **apaga todos os dados do banco**, inclusive pedidos, antes de carregar as peças. Se alterou o código ou os dados do seed, rode com `--build`.
 
+### Loja Demo
+
+`STORE_BRAND` escolhe a marca da API e do seed: `otilc` (padrão) ou `demo`, uma loja fictícia com 10 produtos genéricos. Com outro valor, nem a API nem o seed sobem.
+
+```bash
+STORE_BRAND=demo npm run db:seed                  # troca o catálogo pelo da Loja Demo
+STORE_BRAND=demo docker compose up --build        # API em contêiner com a marca demo
+STORE_BRAND=demo docker compose run --rm seed     # seed da demo no banco do compose
+```
+
+No `npm run dev`, ponha `STORE_BRAND=demo` no `apps/api/.env`. A marca muda o e-mail de confirmação e a descrição do Pix no Mercado Pago. A loja ainda mostra textos, cores e logo da OTILC até a spec-039.
+
 Nesse modo o Pix fica desligado, como no `npm run dev` sem credenciais. Não rode junto com `npm run dev`, porque os dois usam as mesmas portas.
 
 O seed não cria admin. Para usar o painel, crie um com os contêineres no ar, num terminal interativo:
