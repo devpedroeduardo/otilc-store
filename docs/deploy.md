@@ -152,3 +152,40 @@ Quando tiver o domínio, faça na ordem:
 5. Faça um pedido de teste, pague e confira a caixa de entrada. No log do Render aparece `E-mail order_confirmation do pedido <id>: sent`.
 
 Se o e-mail não chegar, o log do Render mostra o status de cada tentativa. Erro temporário do Resend (rede, 429, 5xx) volta para a fila com espera crescente, até 5 tentativas; erro permanente (outro 4xx, como remetente fora do domínio verificado) marca a linha como `failed` na hora. O motivo fica em `email_outbox.last_error`. O pedido continua `PAID` em todos os casos. Ainda não existe reenvio pelo painel.
+
+## 9. Observabilidade: uptime, logs e Sentry
+
+Três coisas, nesta ordem de esforço: um aviso quando a loja ou a API saem do ar, um jeito de achar uma requisição nos logs e o Sentry para os erros. Os logs em JSON e o `runId` dos jobs da API vêm da spec-040. Enquanto ela não estiver no ar, a busca por `x-request-id` abaixo só acha o que a loja já devolve no cabeçalho.
+
+### Monitor de uptime (UptimeRobot, plano grátis)
+
+O Pedro cria a conta e os monitores. A alternativa é o Better Stack, com os mesmos dois monitores.
+
+1. UptimeRobot → **Add New Monitor** → tipo **HTTP(s)**.
+2. Primeiro monitor: nome `api`, URL `https://<api>/api/health`, intervalo de 5 minutos. A API responde `200` com `{"status":"ok","database":"ok"}`; qualquer outro status ou falta de resposta vira alerta.
+3. Segundo monitor: nome `loja`, URL `https://<loja>/` (a home), intervalo de 5 minutos, esperando `200`.
+4. Em **Alert Contacts**, ponha o e-mail do Pedro nos dois.
+
+`<api>` e `<loja>` são os endereços do Render e da Vercel (seções 4 e 5). Não registre credencial nem URL privada nos monitores além dessas duas.
+
+### Achar uma requisição nos logs
+
+Toda resposta da loja e da API traz o cabeçalho `x-request-id`. Se o pedido chega com um id válido (letras, números, `.`, `_` e `-`, até 128 caracteres), o id é mantido. Se não chega ou é inválido, a loja gera um UUID. A loja repassa o mesmo id nas chamadas que faz à API, então uma ação na loja e a chamada correspondente na API compartilham o id.
+
+1. Reproduza o problema com o navegador aberto em **Rede** (DevTools) e copie o `x-request-id` da resposta com erro. Ou peça a quem teve o problema o horário aproximado e procure o id pelo horário.
+2. Render → serviço `otilc-api` → **Logs** → busque o id. As linhas da API são JSON, uma por linha, com o id no campo de correlação.
+3. Vercel → projeto → **Logs** (ou o deployment) → busque o mesmo id para ver o lado da loja.
+
+Os jobs da API (expiração de reservas, e-mail) escrevem um `runId` por rodada. Busque o `runId` no Render para ver tudo o que aquela rodada fez, do início ao fim.
+
+### Ligar o Sentry
+
+O Sentry só liga quando o DSN existe. Sem ele, a loja e a API não abrem conexão nenhuma com o Sentry.
+
+1. Crie conta no Sentry (ou use um GlitchTip próprio, que aceita o mesmo SDK) e dois projetos: um para a API (Node) e um para a loja (Next.js).
+2. Render → serviço `otilc-api` → **Environment**: preencha `SENTRY_DSN` com o DSN do projeto da API.
+3. Vercel → projeto → **Settings** → **Environment Variables**: preencha `NEXT_PUBLIC_SENTRY_DSN` com o DSN do projeto da loja, só em Production. A variável é pública por natureza (vai no JS do navegador), mas o valor continua só no painel.
+4. Faça um novo deploy da loja: variável `NEXT_PUBLIC_*` entra no build.
+5. Para conferir, provoque um erro de teste e veja o evento no Sentry. Ele não deve trazer cookie, cabeçalho, corpo, e-mail nem telefone. Os erros do servidor trazem a tag `correlation_id`; os do navegador vêm sem ela.
+
+O DSN nunca vai para o repositório, para o `.env.example`, para issue ou chat. Os stack traces da loja ficam minificados por enquanto, porque o envio de source maps pede um token no build e ficou fora desta etapa.
