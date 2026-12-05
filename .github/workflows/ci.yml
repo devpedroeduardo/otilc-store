@@ -54,9 +54,18 @@ jobs:
       - run: npm ci
       - run: npm run test:e2e
 
+  # Um build por marca (spec-039): a loja lê STORE_BRAND no build. O Turborepo não repassa essa
+  # variável às tarefas e poderia reaproveitar o cache de outra marca, por isso o build roda
+  # pelos workspaces, sem o turbo.
   build:
     name: Build da API e da loja
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        STORE_BRAND: [otilc, demo]
+    env:
+      STORE_BRAND: ${{ matrix.STORE_BRAND }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -64,13 +73,31 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run build -w @otilc/shared
+      - run: npm run build -w @otilc/api
+      - run: npm run build -w @otilc/web
+      # Na Loja Demo, nenhum arquivo do JS servido pode citar a OTILC. O -r sem arquivo falharia
+      # em silêncio se a pasta sumisse, então o passo confere que ela existe e tem arquivos.
+      - name: JS servido da Loja Demo sem a OTILC
+        if: matrix.STORE_BRAND == 'demo'
+        run: |
+          test -d apps/web/.next/static
+          test "$(find apps/web/.next/static -type f | wc -l)" -gt 0
+          if grep -rliE 'otilc|veja al(é|\\xe9|\\u00e9)m' apps/web/.next/static; then
+            echo "::error::o JS servido da Loja Demo cita a OTILC"
+            exit 1
+          fi
 
   # Suíte do navegador (Playwright) com API e loja de verdade. Só valores de teste: o banco é o
   # serviço abaixo e o globalSetup gera as senhas dos admins na hora, sem gravar em arquivo.
   e2e-web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Na Loja Demo (spec-039) roda só o e2e/marca-demo.spec.ts, com o seed demo.
+    strategy:
+      fail-fast: false
+      matrix:
+        STORE_BRAND: [otilc, demo]
     services:
       postgres:
         image: postgres:16-alpine
@@ -86,6 +113,7 @@ jobs:
           --health-retries 10
     env:
       E2E_DATABASE_URL: postgres://otilc:otilc@localhost:5432/otilc_test_e2e
+      STORE_BRAND: ${{ matrix.STORE_BRAND }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -108,7 +136,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.STORE_BRAND }}
           path: e2e/.results/report
           retention-days: 7
 
