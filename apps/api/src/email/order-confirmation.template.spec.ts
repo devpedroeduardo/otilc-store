@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { formatBRL } from '@otilc/shared';
 import { escapeHtml, renderOrderConfirmation } from './order-confirmation.template';
 
 const input = {
+  brandName: 'OTILC',
   number: 42,
   customerName: 'Ana Souza',
   totalCents: 25980,
@@ -13,7 +15,44 @@ const input = {
   contact: 'atendimento@example.com',
 };
 
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
 describe('renderOrderConfirmation (spec-036)', () => {
+  // Hashes do HTML e do texto gerados antes da spec-038, com "OTILC" fixo no template.
+  it('na OTILC, assunto, HTML e texto continuam idênticos aos de antes da marca configurável', () => {
+    const cases = [
+      {
+        contact: input.contact,
+        html: 'ce31c49f1c8a2857dd6d90241ab30c8bce7b54107d3af799940fb0b854f77f2e',
+        text: '3c618b91ad8a716a6ec7a141540810d84454b6aaf4b0dd6477c4fc67f33208b0',
+      },
+      {
+        contact: null,
+        html: '95118b6bcc22b7e2dbc5ed07c029d49e37fd8573871a92ae29448c5bea354654',
+        text: 'd087cd306574c8c8b40ce86c1720e1243d07730b420bb2a3f915192e0441a3ea',
+      },
+    ];
+    for (const expected of cases) {
+      const rendered = renderOrderConfirmation({ ...input, contact: expected.contact });
+      expect(rendered.subject).toBe('Pedido nº 42 confirmado');
+      expect(sha256(rendered.html)).toBe(expected.html);
+      expect(sha256(rendered.text)).toBe(expected.text);
+    }
+  });
+
+  it('na Loja Demo, o e-mail traz o nome da marca e nada da OTILC (spec-038)', () => {
+    const demo = {
+      ...input,
+      brandName: 'Loja Demo',
+      items: [{ productName: 'Camiseta Básica', size: 'M', quantity: 1, unitPriceCents: 9990 }],
+    };
+    for (const contact of [demo.contact, null]) {
+      const { subject, html, text } = renderOrderConfirmation({ ...demo, contact });
+      expect(html).toContain('>Loja Demo</p>');
+      for (const body of [subject, html, text]) expect(body).not.toMatch(/OTILC/i);
+    }
+  });
+
   it('assunto com o número do pedido', () => {
     expect(renderOrderConfirmation(input).subject).toBe('Pedido nº 42 confirmado');
   });

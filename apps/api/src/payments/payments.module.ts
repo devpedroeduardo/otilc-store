@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ENV, pixConfig, type Env } from '../config/env';
+import { brandConfig, ENV, pixConfig, type Env } from '../config/env';
 import { MercadoPagoClient, PIX_PROVIDER, type PixProvider } from './mercadopago.client';
 import { MercadoPagoWebhookController } from './mercadopago-webhook.controller';
 import { MercadoPagoWebhookService } from './mercadopago-webhook.service';
@@ -17,7 +17,7 @@ import { PixService } from './pix.service';
       inject: [ENV],
       useFactory: (env: Env): PixProvider | null => {
         const config = pixConfig(env);
-        return config ? new MercadoPagoClient(config.accessToken) : null;
+        return config ? new MercadoPagoClient(config.accessToken, brandConfig(env).name) : null;
       },
     },
     PaymentTransitionService,

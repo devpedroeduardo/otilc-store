@@ -117,6 +117,13 @@ jobs:
   compose:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # A Loja Demo (spec-038) sobe com a mesma imagem; só a API e o seed mudam com a marca.
+    strategy:
+      fail-fast: false
+      matrix:
+        STORE_BRAND: [otilc, demo]
+    env:
+      STORE_BRAND: ${{ matrix.STORE_BRAND }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -164,7 +171,17 @@ jobs:
             return 1
           }
           check http://localhost:3333/api/health 200
-          check http://localhost:3000/ 200 'Air Jordan 3 Retro'
+          if [ "$STORE_BRAND" = demo ]; then
+            check http://localhost:3000/ 200 'Camiseta Básica Branca'
+            # Nada da OTILC no catálogo da demo (a web da demo é a spec-039).
+            check 'http://localhost:3333/api/products?porPagina=48' 200 'Camiseta Básica Branca'
+            if grep -qi 'otilc' "$RUNNER_TEMP/body"; then
+              echo "::error::o catálogo da Loja Demo cita a OTILC"
+              exit 1
+            fi
+          else
+            check http://localhost:3000/ 200 'Air Jordan 3 Retro'
+          fi
           check http://localhost:3000/admin/login 200
           # Sem cookie a API responde 401. Com o API_URL de build errado, o rewrite da loja dá 500.
           check http://localhost:3000/api/admin/me 401

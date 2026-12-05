@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
-import { toCents } from '@otilc/shared';
+import { resolveBrand, toCents, type BrandSlug } from '@otilc/shared';
 import { createDatabase, type Database } from './client';
 import { categories, productImages, products, variants } from './schema';
+import demo from './seed-data/demo-00.json';
 import drop from './seed-data/drop-00.json';
 
 interface DropProduct {
@@ -16,6 +17,19 @@ interface DropProduct {
   note?: string;
   feature?: boolean;
 }
+
+interface SeedData {
+  categories: { id: string; name: string }[];
+  products: DropProduct[];
+  /** Prefixo do SKU. O SKU sai no catálogo, então a demo não pode herdar o da OTILC. */
+  skuPrefix: string;
+}
+
+/** Catálogo de cada marca (spec-038): o Drop 00 na OTILC e produtos fictícios na Loja Demo. */
+export const seedData: Record<BrandSlug, SeedData> = {
+  otilc: { ...drop, products: drop.products as DropProduct[], skuPrefix: 'OTILC-D00-' },
+  demo: { ...demo, products: demo.products as DropProduct[], skuPrefix: 'DEMO-' },
+};
 
 /** Hosts de banco aceitos pela seed: máquina local, loopback e o serviço `db` do docker compose. */
 const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1', 'db']);
@@ -52,10 +66,12 @@ export function slugify(text: string): string {
 }
 
 /**
- * Popula o banco com o Drop 00 da pré-venda (otilc-landing).
- * Cada peça seminova tem uma unidade só, então vira uma variação com estoque 1.
+ * Popula o banco com o catálogo da marca: o Drop 00 da pré-venda (otilc-landing) na OTILC ou os
+ * produtos fictícios da Loja Demo. Cada peça tem uma unidade só, então vira uma variação com
+ * estoque 1.
  */
-export async function seed(db: Database): Promise<void> {
+export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<void> {
+  const data = seedData[brand];
   await db.transaction(async (tx) => {
     await tx.execute(
       sql`TRUNCATE order_items, orders, product_images, variants, products, categories RESTART IDENTITY CASCADE`,
@@ -63,12 +79,12 @@ export async function seed(db: Database): Promise<void> {
 
     const cats = await tx
       .insert(categories)
-      .values(drop.categories.map((c, i) => ({ slug: c.id, name: c.name, position: i })))
+      .values(data.categories.map((c, i) => ({ slug: c.id, name: c.name, position: i })))
       .returning();
     const catId = new Map(cats.map((c) => [c.slug, c.id]));
 
     const base = Date.now();
-    for (const [i, p] of (drop.products as DropProduct[]).entries()) {
+    for (const [i, p] of data.products.entries()) {
       const categoryId = catId.get(p.cat);
       if (!categoryId) throw new Error(`Categoria desconhecida: ${p.cat}`);
 
@@ -90,7 +106,7 @@ export async function seed(db: Database): Promise<void> {
 
       await tx.insert(variants).values({
         productId: product.id,
-        sku: `OTILC-D00-${p.no}`,
+        sku: `${data.skuPrefix}${p.no}`,
         size: p.size ?? 'Único',
         stock: 1,
       });
@@ -109,10 +125,12 @@ if (require.main === module) {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Defina DATABASE_URL.');
   assertLocalDatabaseUrl(url);
+  // Mesma regra da API: vazio vale OTILC, valor desconhecido para aqui.
+  const brand = resolveBrand(process.env.STORE_BRAND || undefined).slug;
   const { db, pool } = createDatabase(url);
-  seed(db)
+  seed(db, brand)
     .then(() =>
-      console.log(`Seed concluído: ${drop.products.length} produtos do Drop ${drop.drop}.`),
+      console.log(`Seed concluído (${brand}): ${seedData[brand].products.length} produtos.`),
     )
     .catch((err) => {
       console.error(err);

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
-import { ENV, emailConfig, type Env } from '../config/env';
+import { brandConfig, ENV, emailConfig, type Env } from '../config/env';
 import { DB, type Database } from '../db/client';
 import { emailOutbox, orderItems, orders } from '../db/schema';
 import type { Tx } from '../orders/order-stock';
@@ -206,6 +206,7 @@ export class EmailOutboxService implements OnModuleInit, OnApplicationShutdown {
       .orderBy(asc(orderItems.id));
     const { replyTo } = emailConfig(this.env);
     const rendered = renderOrderConfirmation({
+      brandName: brandConfig(this.env).name,
       number: order.number,
       customerName: order.customerName,
       totalCents: order.totalCents,

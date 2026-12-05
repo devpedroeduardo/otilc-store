@@ -255,6 +255,8 @@ export class MercadoPagoClient implements PixProvider {
 
   constructor(
     private readonly accessToken: string,
+    /** Nome da marca ativa (spec-038), que o comprador vê na descrição do pagamento. */
+    private readonly brandName: string,
     private readonly fetchFn: typeof fetch = fetch,
   ) {}
 
@@ -264,7 +266,7 @@ export class MercadoPagoClient implements PixProvider {
       type: 'online',
       processing_mode: 'automatic',
       external_reference: input.orderId,
-      description: `Pedido OTILC #${input.orderNumber}`,
+      description: `Pedido ${this.brandName} #${input.orderNumber}`,
       total_amount: amount,
       payer: { email: input.payerEmail, first_name: input.payerFirstName },
       transactions: {

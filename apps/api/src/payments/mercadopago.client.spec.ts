@@ -10,6 +10,8 @@ import {
 
 // Token gerado na hora: nenhum valor real no teste.
 const token = `TEST-${randomBytes(16).toString('hex')}`;
+// Nome da marca OTILC: a descrição "Pedido OTILC #42" não muda com a spec-038.
+const BRAND = 'OTILC';
 const orderId = '3b241101-e2bb-4255-8caf-4136c566a962';
 const mpOrderId = 'ORD01JP84C939T20S0P1DN382FQ6K';
 const qrCodeBase64 =
@@ -72,7 +74,7 @@ describe('MercadoPagoClient', () => {
 
   it('cria a order do Pix com valor em texto, referência, validade, pagador e idempotência', async () => {
     const fetchFn = fakeFetch(() => json(created, 201));
-    const client = new MercadoPagoClient(token, fetchFn);
+    const client = new MercadoPagoClient(token, BRAND, fetchFn);
 
     const payment = await client.createPixPayment(input);
 
@@ -123,6 +125,13 @@ describe('MercadoPagoClient', () => {
     expect(String(init?.body)).not.toContain('notification_url');
   });
 
+  it('na Loja Demo, a descrição usa o nome da marca ativa (spec-038)', async () => {
+    const fetchFn = fakeFetch(() => json(created, 201));
+    await new MercadoPagoClient(token, 'Loja Demo', fetchFn).createPixPayment(input);
+    const body = JSON.parse(String(fetchFn.mock.calls[0][1]?.body)) as { description: string };
+    expect(body.description).toBe('Pedido Loja Demo #42');
+  });
+
   it('manda o valor em texto com dois decimais, sem ponto flutuante', async () => {
     for (const [amountCents, text] of [
       [5000, '50.00'],
@@ -131,7 +140,7 @@ describe('MercadoPagoClient', () => {
       [123456789, '1234567.89'],
     ] as const) {
       const fetchFn = fakeFetch(() => json(created, 201));
-      await new MercadoPagoClient(token, fetchFn)
+      await new MercadoPagoClient(token, BRAND, fetchFn)
         .createPixPayment({ ...input, amountCents })
         .catch(() => undefined);
       const body = JSON.parse(String(fetchFn.mock.calls[0][1]?.body)) as {
@@ -145,7 +154,7 @@ describe('MercadoPagoClient', () => {
 
   it('a mesma chave de idempotência vai em toda repetição da mesma tentativa', async () => {
     const fetchFn = fakeFetch(() => json(created, 201));
-    const client = new MercadoPagoClient(token, fetchFn);
+    const client = new MercadoPagoClient(token, BRAND, fetchFn);
     await client.createPixPayment(input);
     await client.createPixPayment(input);
     const keys = fetchFn.mock.calls.map(
@@ -180,6 +189,7 @@ describe('MercadoPagoClient', () => {
     for (const body of bodies) {
       const client = new MercadoPagoClient(
         token,
+        BRAND,
         fakeFetch(() => json(body, 201)),
       );
       await expect(client.createPixPayment(input)).rejects.toBeInstanceOf(PixProviderError);
@@ -197,7 +207,7 @@ describe('MercadoPagoClient', () => {
         last_updated_date: '2026-10-28T09:10:05.123456789-03:00',
       }),
     );
-    const payment = await new MercadoPagoClient(token, fetchFn).getPayment(mpOrderId);
+    const payment = await new MercadoPagoClient(token, BRAND, fetchFn).getPayment(mpOrderId);
 
     const [url, init] = fetchFn.mock.calls[0];
     expect(url).toBe(`https://api.mercadopago.com/v1/orders/${mpOrderId}`);
@@ -249,7 +259,7 @@ describe('MercadoPagoClient', () => {
       }),
     );
 
-    const payment = await new MercadoPagoClient(token, fetchFn).getPayment(mpOrderId);
+    const payment = await new MercadoPagoClient(token, BRAND, fetchFn).getPayment(mpOrderId);
 
     expect(payment).toEqual({
       id: mpOrderId,
@@ -273,6 +283,7 @@ describe('MercadoPagoClient', () => {
     for (const [over, currency] of cases) {
       const client = new MercadoPagoClient(
         token,
+        BRAND,
         fakeFetch(() => json({ ...created, ...over })),
       );
       expect((await client.getPayment(mpOrderId)).currency).toBe(currency);
@@ -289,6 +300,7 @@ describe('MercadoPagoClient', () => {
     ] as const) {
       const client = new MercadoPagoClient(
         token,
+        BRAND,
         fakeFetch(() => json({ ...created, total_amount: text })),
       );
       expect((await client.getPayment(mpOrderId)).amountCents).toBe(cents);
@@ -296,6 +308,7 @@ describe('MercadoPagoClient', () => {
     for (const text of ['259.805', '1e3', '-5.00', '50,00', '', ' 50.00', 259.8]) {
       const client = new MercadoPagoClient(
         token,
+        BRAND,
         fakeFetch(() => json({ ...created, total_amount: text })),
       );
       await expect(client.getPayment(mpOrderId)).rejects.toBeInstanceOf(PixProviderError);
@@ -310,6 +323,7 @@ describe('MercadoPagoClient', () => {
     ]) {
       const client = new MercadoPagoClient(
         token,
+        BRAND,
         fakeFetch(() => json(body)),
       );
       await expect(client.getPayment(mpOrderId)).rejects.toBeInstanceOf(PixProviderError);
@@ -325,7 +339,7 @@ describe('MercadoPagoClient', () => {
         last_updated_date: '2026-10-28T12:31:00.000Z',
       }),
     );
-    const client = new MercadoPagoClient(token, fetchFn);
+    const client = new MercadoPagoClient(token, BRAND, fetchFn);
     const payment = await client.cancelPayment(mpOrderId);
     await client.cancelPayment(mpOrderId);
 
@@ -360,6 +374,7 @@ describe('MercadoPagoClient', () => {
     ] as const) {
       const client = new MercadoPagoClient(
         token,
+        BRAND,
         fakeFetch(() => json({ errors: [{ code, message: 'Order cannot be canceled.' }] }, status)),
       );
       const err = await client.cancelPayment(mpOrderId).catch((e: unknown) => e);
@@ -380,7 +395,7 @@ describe('MercadoPagoClient', () => {
       () => Promise.reject(timeout),
     ];
     for (const failure of failures) {
-      const client = new MercadoPagoClient(token, fakeFetch(failure));
+      const client = new MercadoPagoClient(token, BRAND, fakeFetch(failure));
       const err = await client.cancelPayment(mpOrderId).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(PixProviderError);
       expect((err as PixProviderError).notCancellable).toBe(false);
@@ -390,7 +405,7 @@ describe('MercadoPagoClient', () => {
 
   it('id que não é de order nem chega ao provedor', async () => {
     const fetchFn = fakeFetch(() => json(created));
-    const client = new MercadoPagoClient(token, fetchFn);
+    const client = new MercadoPagoClient(token, BRAND, fetchFn);
     for (const id of ['5466310457', '../users', `${mpOrderId}/cancel`, mpOrderId.toLowerCase()]) {
       await expect(client.getPayment(id)).rejects.toBeInstanceOf(PixProviderError);
       await expect(client.cancelPayment(id)).rejects.toBeInstanceOf(PixProviderError);
@@ -409,7 +424,7 @@ describe('MercadoPagoClient', () => {
       () => new Response('<html>', { status: 200 }),
     ];
     for (const failure of failures) {
-      const client = new MercadoPagoClient(token, fakeFetch(failure));
+      const client = new MercadoPagoClient(token, BRAND, fakeFetch(failure));
       const err = await client.getPayment(mpOrderId).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(PixProviderError);
       expect((err as Error).message).not.toContain(token);
@@ -420,6 +435,7 @@ describe('MercadoPagoClient', () => {
   it('erro do Mercado Pago vai para o log com método, rota sem id, status e código, sem dados do pagador', async () => {
     const client = new MercadoPagoClient(
       token,
+      BRAND,
       fakeFetch(() =>
         json(
           {
@@ -448,6 +464,7 @@ describe('MercadoPagoClient', () => {
     warn.mockClear();
     const get = new MercadoPagoClient(
       token,
+      BRAND,
       fakeFetch(() => json({ errors: [{ code: 'order_not_found' }] }, 404)),
     );
     await get.getPayment(mpOrderId).catch(() => undefined);
@@ -458,6 +475,7 @@ describe('MercadoPagoClient', () => {
     warn.mockClear();
     const odd = new MercadoPagoClient(
       token,
+      BRAND,
       fakeFetch(() => new Response('<html>erro</html>', { status: 502 })),
     );
     await odd.cancelPayment(mpOrderId).catch(() => undefined);
