@@ -36,7 +36,7 @@ Erros da loja (servidor e navegador) chegam ao Sentry sem dado pessoal, e os do 
 - Sem `NEXT_PUBLIC_SENTRY_DSN`, nenhum init é chamado, no servidor nem no navegador. Dev, testes, CI e o e2e-web rodam sem rede.
 - Servidor: `instrumentation.ts` com `onRequestError`, anexando a tag `correlation_id` lida do cabeçalho da requisição.
 - Navegador: init do cliente sem tracing (`tracesSampleRate: 0`), sem Session Replay e sem breadcrumbs com URL completa. Erros do navegador vão sem id de correlação.
-- `sendDefaultPii: false` dos dois lados. Um `beforeSend` compartilhado entre servidor e cliente remove cookies, cabeçalhos, corpo, query string e `user`, e mascara e-mail, telefone e tokens em mensagens e `extra`.
+- Sem coleta de dado pessoal dos dois lados. O `@sentry/nextjs` 11.23 não tem mais `sendDefaultPii`: a opção é `dataCollection`, cujo padrão coleta tudo, então a loja desliga cada item (usuário, cookies, cabeçalhos, corpos, query string, variáveis de pilha). Um `beforeSend` compartilhado entre servidor e cliente remove cookies, cabeçalhos, corpo, query string e `user`, e mascara e-mail, telefone e tokens em mensagens e `extra`.
 - Não usar `withSentryConfig` nem upload de source maps: isso exige um auth token no build. Os stack traces da web ficam minificados por enquanto.
 - `error.tsx` e `global-error.tsx` novos, com mensagem curta em pt-BR e um botão de tentar de novo. Eles reportam o erro ao Sentry (quando ligado) e não mostram detalhe técnico. Os textos e as cores seguem a marca ativa, como as outras telas.
 
@@ -55,7 +55,7 @@ Erros da loja (servidor e navegador) chegam ao Sentry sem dado pessoal, e os do 
 - `apps/web/src/instrumentation.ts` e `apps/web/src/instrumentation-client.ts` (novos), ou o arquivo de init do cliente que a versão do `@sentry/nextjs` pedir, desde que em `apps/web/src/`
 - `apps/web/src/app/error.tsx`, `apps/web/src/app/global-error.tsx` e um `error.tsx` por grupo de rota, se o layout do grupo exigir
 - `apps/web/src/lib/**` (envio do id e o `beforeSend` compartilhado, com testes)
-- `apps/web/e2e/**` (só testes novos)
+- `e2e/**` na raiz do repositório (só testes novos), junto dos outros specs do Playwright
 - `apps/web/package.json`, `package-lock.json`
 - `apps/web/.env.example`
 - `docs/deploy.md`
