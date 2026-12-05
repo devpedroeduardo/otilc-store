@@ -87,12 +87,15 @@ Somente estes caminhos podem ser criados ou alterados:
 - `README.md` (como subir a Loja Demo localmente)
 - `docs/agents/scorecard.md` (linhas 036 e 037, commit separado)
 - `specs/038-marca-configuravel.md`
+- `apps/api/src/payments/payments.module.ts` (só passar a marca ao cliente)
+- `docs/api/admin.md` (só o nome do cookie em :11 e :89; mudança de contrato autorizada por esta spec)
+- `docs/adr/0002-autenticacao-admin.md` (só uma nota datada no fim)
 
 ## Fora do escopo
 
 - Tudo da web além do nome do cookie: tokens, componentes, assets, wordmark, toggle de condição, imagens do seed demo e e2e no navegador (spec-039).
 - Renomear `@otilc/*`, o banco `otilc`, as chaves `otilc:*` ou o repositório.
-- Mudar `apps/api/src/db/schema.ts`, `apps/api/drizzle/**` e `docs/api/**`. Nenhuma tabela nem endpoint muda.
+- Mudar `apps/api/src/db/schema.ts` e `apps/api/drizzle/**`. Nenhuma tabela nem endpoint muda.
 - Deploy da demo, `render.yaml` e qualquer credencial.
 - Script de setup por cliente.
 - Dependência nova.

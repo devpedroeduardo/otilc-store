@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
-export const SESSION_COOKIE = 'otilc_admin';
+/** Nome neutro, igual em todas as marcas (spec-038; antes `otilc_admin`). */
+export const SESSION_COOKIE = 'admin_session';
 /** `Path=/`: o cookie vai para as páginas `/admin/**` da loja e para `/api/admin/**` (spec-007). */
 export const SESSION_COOKIE_PATH = '/';
 /** Validade da sessão e do cookie (ADR 0002 e docs/api/admin.md: `Max-Age=28800`). */

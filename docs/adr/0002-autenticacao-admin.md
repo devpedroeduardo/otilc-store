@@ -38,3 +38,7 @@ Definições fechadas na revisão do contrato (`packages/shared/src/admin.ts`, `
 1. **Cookie com `Path=/`.** Até aqui o `otilc_admin` era emitido só para o caminho da API admin (`/api/admin`). As páginas `/admin/**` do Next.js checam a sessão no servidor, e o navegador não mandava o cookie para elas: todo login voltava para a tela de login (achado B1 da revisão do PR #9). Com `Path=/`, o mesmo cookie first-party da origem da loja chega às páginas `/admin/**` e às chamadas `/api/admin/**` (via rewrite).
 2. **Só o `Path` mudou.** Nome, `HttpOnly`, `SameSite=Strict`, `Secure` em produção e validade de 8 horas continuam iguais. O logout limpa o cookie com o mesmo `Path=/`, porque um cookie limpo com outro path não apagaria o original.
 3. **Proteções continuam valendo.** O cookie agora também acompanha requisições para o resto da loja, mas é `HttpOnly` (o JavaScript da página não lê) e `SameSite=Strict`. A API segue recusando mutações em `/api/admin` com `Origin` diferente de `WEB_ORIGIN`.
+
+## Ajustes da spec-038 (2026-12-05)
+
+1. **Nome do cookie.** O cookie de sessão passou de `otilc_admin` para `admin_session`, com o mesmo nome em todas as marcas da loja. `Path=/`, `HttpOnly`, `SameSite=Strict`, `Secure` em produção e a validade de 8 horas não mudaram. A API não lê mais `otilc_admin`, então quem estava logado entra de novo uma vez.

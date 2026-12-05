@@ -66,7 +66,7 @@ describe('Login de administrador (integração com Postgres)', () => {
 
       expect(res.body).toEqual({ id: user.id, ...OWNER });
       const setCookie = sessionCookieFrom(res.headers['set-cookie']);
-      const token = /^otilc_admin=([^;]+);/.exec(setCookie)?.[1] ?? '';
+      const token = /^admin_session=([^;]+);/.exec(setCookie)?.[1] ?? '';
       expect(Buffer.from(token, 'base64url')).toHaveLength(32);
       // Path=/ exato (spec-007): as páginas /admin/** da loja também precisam receber o cookie.
       expect(setCookie).toMatch(COOKIE_PATH_ROOT);
@@ -210,6 +210,17 @@ describe('Login de administrador (integração com Postgres)', () => {
       expect(JSON.stringify(res.body)).not.toMatch(/hash|token_hash|password/i);
     });
 
+    it('401 com o nome antigo do cookie, otilc_admin, mesmo com token válido (spec-038)', async () => {
+      await createOwner();
+      const cookie = await loginCookie();
+      expect(cookie).toMatch(/^admin_session=/);
+      const token = cookie.slice(cookie.indexOf('=') + 1);
+      await http().get('/api/admin/me').set('Cookie', cookie).expect(200);
+      await http().get('/api/admin/products').set('Cookie', cookie).expect(200);
+      await http().get('/api/admin/me').set('Cookie', `otilc_admin=${token}`).expect(401);
+      await http().get('/api/admin/products').set('Cookie', `otilc_admin=${token}`).expect(401);
+    });
+
     it('401 com sessão expirada', async () => {
       await createOwner();
       const cookie = await loginCookie();
@@ -243,7 +254,7 @@ describe('Login de administrador (integração com Postgres)', () => {
         .expect(204);
 
       const cleared = sessionCookieFrom(res.headers['set-cookie']);
-      expect(cleared).toMatch(/^otilc_admin=;/);
+      expect(cleared).toMatch(/^admin_session=;/);
       expect(cleared).toContain('Max-Age=0');
       // Mesmo Path=/ do login: um cookie limpo com outro path não apagaria o original.
       expect(cleared).toMatch(COOKIE_PATH_ROOT);
