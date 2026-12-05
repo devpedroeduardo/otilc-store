@@ -1,3 +1,4 @@
+import { BRAND_SLUGS, resolveBrand, type Brand } from '@otilc/shared';
 import { z } from 'zod';
 
 /** Variável vazia no .env (`MP_ACCESS_TOKEN=`) conta como ausente. */
@@ -19,6 +20,11 @@ const envSchema = z
         .string()
         .refine((pem) => pem.includes('-----BEGIN CERTIFICATE-----'), 'Precisa ser um PEM.')
         .optional(),
+    ),
+    // Marca da loja (spec-038). Sem valor, a OTILC; valor desconhecido derruba o boot.
+    STORE_BRAND: z.preprocess(
+      blankAsMissing,
+      z.enum(BRAND_SLUGS, { message: 'Use otilc ou demo.' }).default('otilc'),
     ),
     WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
     ORDER_HOLD_MINUTES: z.coerce
@@ -132,6 +138,11 @@ export function emailConfig(env: Env): EmailConfig {
     return { provider: 'resend', apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM, replyTo };
   }
   return { provider: 'log', replyTo };
+}
+
+/** Pacote da marca ativa (spec-038), já validada pelo schema. */
+export function brandConfig(env: Env): Brand {
+  return resolveBrand(env.STORE_BRAND);
 }
 
 export const ENV = Symbol('ENV');

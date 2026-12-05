@@ -1,6 +1,8 @@
 import { formatBRL } from '@otilc/shared';
 
 export interface OrderConfirmationInput {
+  /** Nome da marca ativa (spec-038), no topo do HTML. */
+  brandName: string;
   number: number;
   customerName: string;
   totalCents: number;
@@ -68,7 +70,7 @@ export function renderOrderConfirmation(input: OrderConfirmationInput): Rendered
     '</title></head>',
     '<body style="margin:0;padding:24px;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#111;">',
     '<div style="max-width:560px;margin:0 auto;background:#fff;padding:24px;">',
-    '<p style="margin:0 0 16px;font-size:14px;letter-spacing:2px;font-weight:bold;">OTILC</p>',
+    `<p style="margin:0 0 16px;font-size:14px;letter-spacing:2px;font-weight:bold;">${escapeHtml(input.brandName)}</p>`,
     `<h1 style="margin:0 0 16px;font-size:20px;">${escapeHtml(subject)}</h1>`,
     `<p style="margin:0 0 16px;">Olá, ${escapeHtml(input.customerName)}! Recebemos o pagamento do seu pedido.</p>`,
     '<table style="width:100%;border-collapse:collapse;font-size:14px;">',

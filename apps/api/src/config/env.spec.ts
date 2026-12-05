@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { emailConfig, loadEnv, pixConfig } from './env';
+import { brandConfig, emailConfig, loadEnv, pixConfig } from './env';
 
 const DATABASE_URL = 'postgres://u@localhost:5432/db';
 // Valores gerados na hora: nenhum segredo real no teste.
@@ -18,6 +18,30 @@ const prod = {
 };
 
 describe('loadEnv', () => {
+  describe('marca da loja (spec-038)', () => {
+    it('sem STORE_BRAND (ou vazia), carrega a OTILC', () => {
+      for (const source of [{ DATABASE_URL }, { DATABASE_URL, STORE_BRAND: '' }]) {
+        const env = loadEnv(source);
+        expect(env.STORE_BRAND).toBe('otilc');
+        expect(brandConfig(env).name).toBe('OTILC');
+      }
+    });
+
+    it('STORE_BRAND=demo carrega a Loja Demo', () => {
+      const env = loadEnv({ DATABASE_URL, STORE_BRAND: 'demo' });
+      expect(env.STORE_BRAND).toBe('demo');
+      expect(brandConfig(env).name).toBe('Loja Demo');
+    });
+
+    it('valor desconhecido não carrega, sem cair em marca nenhuma', () => {
+      for (const STORE_BRAND of ['marca-x', 'OTILC', 'Demo', ' demo']) {
+        expect(() => loadEnv({ DATABASE_URL, STORE_BRAND })).toThrow(
+          'Configuração inválida: STORE_BRAND: Use otilc ou demo.',
+        );
+      }
+    });
+  });
+
   it('aplica valores padrão', () => {
     const env = loadEnv({ DATABASE_URL });
     expect(env.PORT).toBe(3333);
