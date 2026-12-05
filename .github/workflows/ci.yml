@@ -83,8 +83,14 @@ jobs:
         run: |
           test -d apps/web/.next/static
           test "$(find apps/web/.next/static -type f | wc -l)" -gt 0
-          if grep -rliE 'otilc|veja al(é|\\xe9|\\u00e9)m' apps/web/.next/static; then
+          # grep sai com 0 se achou, 1 se não achou e 2 se falhou ao ler: só o 1 é "limpo".
+          status=0
+          grep -rliE 'otilc|veja al(é|\\xe9|\\u00e9)m' apps/web/.next/static || status=$?
+          if [ "$status" -eq 0 ]; then
             echo "::error::o JS servido da Loja Demo cita a OTILC"
+            exit 1
+          elif [ "$status" -ne 1 ]; then
+            echo "::error::o grep falhou ao ler apps/web/.next/static (código $status)"
             exit 1
           fi
 
