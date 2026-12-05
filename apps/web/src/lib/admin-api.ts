@@ -8,10 +8,27 @@ import type {
   AdminVariantDto,
   Paginated,
 } from '@otilc/shared';
-import { mockAdminApi, AdminApiError } from './admin-api.mock';
+import type * as MockModule from './admin-api.mock';
 
 const mock = process.env.NEXT_PUBLIC_ADMIN_MOCK === '1';
-export { AdminApiError };
+// O valor da env é fixo no build (next.config.ts). Com o mock desligado, o webpack descarta o
+// `require` e os dados de exemplo (com nomes de outra marca) não vão no JS servido.
+const mockModule: typeof MockModule | undefined =
+  process.env.NEXT_PUBLIC_ADMIN_MOCK === '1' ? require('./admin-api.mock') : undefined;
+const mockAdminApi = mockModule?.mockAdminApi as typeof MockModule.mockAdminApi;
+
+class RealAdminApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+// No mock, a classe é a do próprio mock, para o `instanceof` das telas continuar valendo.
+export type AdminApiError = RealAdminApiError;
+export const AdminApiError: typeof RealAdminApiError =
+  mockModule?.AdminApiError ?? RealAdminApiError;
 
 async function request<T>(path: string, init?: RequestInit, cookie?: string): Promise<T> {
   const headers = {

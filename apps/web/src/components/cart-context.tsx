@@ -23,12 +23,11 @@ interface CartState {
   clear: () => void;
 }
 
-const STORAGE_KEY = 'otilc:cart:v1';
 const CartContext = createContext<CartState | null>(null);
 
-function readStorage(): CartLine[] {
+function readStorage(storageKey: string): CartLine[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
     return Array.isArray(parsed) ? (parsed as CartLine[]) : [];
   } catch {
@@ -36,23 +35,30 @@ function readStorage(): CartLine[] {
   }
 }
 
-export function CartProvider({ children }: { children: React.ReactNode }) {
+/** `storageKey` vem da marca (servidor): na OTILC continua `otilc:cart:v1`. */
+export function CartProvider({
+  children,
+  storageKey,
+}: {
+  children: React.ReactNode;
+  storageKey: string;
+}) {
   const [lines, setLines] = useState<CartLine[]>([]);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    setLines(readStorage());
+    setLines(readStorage(storageKey));
     setReady(true);
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
     if (!ready) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(lines));
+      window.localStorage.setItem(storageKey, JSON.stringify(lines));
     } catch {
       // Armazenamento indisponível (modo privado): o carrinho funciona só nesta aba.
     }
-  }, [lines, ready]);
+  }, [lines, ready, storageKey]);
 
   // Peças seminovas têm uma unidade cada: adicionar de novo não aumenta a quantidade.
   const add = useCallback((line: Omit<CartLine, 'quantity'>) => {

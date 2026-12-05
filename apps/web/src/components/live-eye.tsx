@@ -3,12 +3,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 /**
- * O olho da logo OTILC, vivo. As imagens da marca (`public/brand/logo.webp`, `eye.webp`, ícones)
+ * O olho da logo, vivo. As imagens da marca (`logo.webp`, `eye.webp`, ícones em `public/brands/`)
  * são capturas deste mesmo desenho, então a logo e o olho animado são iguais.
  *
  * Desenho: pálpebras e sobrancelha em tubo cromado, abertura escura e funda, e dentro dela um
  * globo de prata com a pupila preta envolta por um anel do mesmo tubo das pálpebras
- * (inspiração: o globo do Olho do Milênio, adaptado ao cromado e à forma amendoada da OTILC).
+ * (inspiração: o globo do Olho do Milênio, adaptado ao cromado e à forma amendoada da logo).
  *
  * Interação: o globo segue o ponteiro (mouse ou dedo) e a pupila anda um pouco mais que ele,
  * como uma esfera girando. Pisca sozinho e ao clicar. No `hero`, passar o mouse deixa o globo
@@ -376,16 +376,5 @@ export function LiveEye({
         <path d={BROW} filter={`url(#${id('brow')})`} />
       </Layer>
     </div>
-  );
-}
-
-/** A logo do cabeçalho e do rodapé: o olho vivo, pequeno, ao lado das letras TILC. */
-export function LogoMark({ height = 28 }: { height?: number }) {
-  return (
-    <span className="logo-mark" style={{ height }}>
-      <LiveEye variant="mark" />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/tilc.webp" alt="OTILC" width={309} height={120} />
-    </span>
   );
 }

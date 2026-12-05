@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { CartLink } from './cart-link';
-import { LogoMark } from './live-eye';
+import { getBrand } from '@/lib/brand';
+import { LogoMark } from './logo-mark';
 
 /** Cabeçalho da loja. Também usado pela página 404, que fica fora do grupo `(loja)`. */
 export function SiteHeader() {
+  const { copy } = getBrand();
   return (
     <>
       <a href="#conteudo" className="skip-link">
@@ -11,7 +13,7 @@ export function SiteHeader() {
       </a>
       <header className="site-header" style={{ viewTransitionName: 'site-header' }}>
         <div className="wrap">
-          <Link href="/" className="brand" aria-label="OTILC, página inicial">
+          <Link href="/" className="brand" aria-label={copy.homeAriaLabel}>
             <LogoMark />
           </Link>
           <nav className="site-nav" aria-label="Principal">
@@ -27,6 +29,7 @@ export function SiteHeader() {
 }
 
 export function SiteFooter() {
+  const { name, tagline, copy, features } = getBrand();
   const year = new Date().getFullYear();
   return (
     <footer className="site-footer">
@@ -35,10 +38,7 @@ export function SiteFooter() {
           <div style={{ marginBottom: 16 }}>
             <LogoMark />
           </div>
-          <p>
-            Streetwear seminovo, garimpado peça por peça. Cada item tem uma unidade só: quando
-            vende, não volta.
-          </p>
+          <p>{copy.footerAbout}</p>
         </div>
         <nav aria-label="Loja">
           <h2>Loja</h2>
@@ -69,11 +69,15 @@ export function SiteFooter() {
           </ul>
         </div>
       </div>
-      <div className="wrap" aria-hidden="true">
-        <span className="footer-mark">Veja além</span>
-      </div>
+      {features.brandStory && tagline && (
+        <div className="wrap" aria-hidden="true">
+          <span className="footer-mark">{tagline}</span>
+        </div>
+      )}
       <div className="wrap footer-bottom">
-        <span>© {year} OTILC</span>
+        <span>
+          © {year} {name}
+        </span>
         <span>Pagamentos processados pelo Mercado Pago</span>
       </div>
     </footer>

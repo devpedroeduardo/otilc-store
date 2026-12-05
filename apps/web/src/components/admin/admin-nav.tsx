@@ -10,10 +10,13 @@ const ROLE_LABEL: Record<string, string> = { OWNER: 'Dono', STAFF: 'Equipe' };
 
 export function AdminNav({
   user,
+  brand,
   openAlerts,
   pendingOrders,
 }: {
   user: AdminUserDto;
+  /** Rótulo e logo da marca, vindos do servidor (a marca inteira não vai ao navegador). */
+  brand: { ariaLabel: string; logo: string };
   openAlerts?: number;
   pendingOrders?: number;
 }) {
@@ -56,9 +59,9 @@ export function AdminNav({
   ];
   return (
     <aside className="admin-side" style={{ viewTransitionName: 'admin-side' }}>
-      <Link href="/admin" className="admin-brand" aria-label="Painel OTILC">
+      <Link href="/admin" className="admin-brand" aria-label={brand.ariaLabel}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/logo-sm.webp" alt="" width={104} height={24} />
+        <img src={brand.logo} alt="" width={104} height={24} />
         <span>PAINEL</span>
       </Link>
       <nav aria-label="Administração">

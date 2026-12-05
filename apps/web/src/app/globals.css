@@ -1,35 +1,5 @@
-/* Identidade visual herdada da vitrine da pré-venda (otilc-landing), redesenhada na spec-037. */
+/* Identidade visual da spec-037. Os tokens de cor vêm do pacote de marca (layout.tsx, spec-039). */
 :root {
-  --ink: #09090a;
-  --ink-2: #111113;
-  --ink-3: #19191c;
-  --ink-4: #222226;
-  --line: #2a2a2e;
-  --line-2: #3a3a40;
-  --bone: #ecebe7;
-  --bone-2: #d4d2cd;
-  --ash: #8f8f95;
-  --steel: #b9bcc2;
-  --ok: #7ad49a;
-  --warn: #e8b86a;
-  --err: #f08b7f;
-  --info: #8fb4e8;
-  --chrome: linear-gradient(
-    180deg,
-    #ffffff 0%,
-    #c9ccd1 34%,
-    #6f7279 52%,
-    #e2e4e7 74%,
-    #9a9da3 100%
-  );
-  --chrome-h: linear-gradient(
-    100deg,
-    #9a9da3 0%,
-    #ffffff 22%,
-    #6f7279 46%,
-    #e2e4e7 70%,
-    #c9ccd1 100%
-  );
   --f-display: 'Archivo', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
   --f-serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
   --f-mono: 'Space Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
@@ -40,6 +10,12 @@
   --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
   --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   color-scheme: dark;
+}
+/* Loja Demo: sem fontes da marca, só a pilha do sistema. */
+[data-brand='demo'] {
+  --f-display: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --f-serif: Georgia, 'Times New Roman', serif;
+  --f-mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
 }
 
 *,
@@ -161,7 +137,7 @@ em,
   z-index: 20;
   /* Fundo quase opaco, sem backdrop-filter: com o olho da logo se mexendo dentro do
      cabeçalho, o desfoque do fundo era refeito a cada quadro e travava a animação. */
-  background: rgb(9 9 10 / 0.94);
+  background: color-mix(in srgb, var(--ink) 94%, transparent);
   border-bottom: 1px solid var(--line);
 }
 .site-header .wrap {
@@ -291,7 +267,7 @@ em,
 }
 .btn-solid:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 10px 30px -10px rgb(236 235 231 / 0.45);
+  box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--bone) 45%, transparent);
 }
 .btn-solid:active:not(:disabled) {
   transform: translateY(0);
@@ -307,11 +283,11 @@ em,
 }
 .btn-danger {
   background: transparent;
-  border-color: rgb(240 139 127 / 0.45);
+  border-color: color-mix(in srgb, var(--err) 45%, transparent);
   color: var(--err);
 }
 .btn-danger:hover:not(:disabled) {
-  background: rgb(240 139 127 / 0.1);
+  background: color-mix(in srgb, var(--err) 10%, transparent);
   border-color: var(--err);
 }
 .btn-block {
@@ -350,6 +326,10 @@ em,
   min-height: min(78vh, 760px);
   padding-block: clamp(40px, 6vw, 88px);
 }
+.hero-plain .wrap {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: min(56vh, 520px);
+}
 .hero-copy {
   display: flex;
   flex-direction: column;
@@ -371,18 +351,18 @@ em,
   height: 8px;
   border-radius: 50%;
   background: var(--ok);
-  box-shadow: 0 0 0 0 rgb(122 212 154 / 0.6);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent);
   animation: pulse 2.4s infinite;
 }
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 0 0 rgb(122 212 154 / 0.55);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent);
   }
   70% {
-    box-shadow: 0 0 0 10px rgb(122 212 154 / 0);
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--ok) 0%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 0 rgb(122 212 154 / 0);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 0%, transparent);
   }
 }
 .hero h1 {
@@ -513,7 +493,7 @@ em,
   justify-content: space-between;
   gap: 12px 16px;
   padding-block: 14px;
-  background: rgb(9 9 10 / 0.9);
+  background: color-mix(in srgb, var(--ink) 90%, transparent);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -704,7 +684,7 @@ em,
   font-size: 11px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  background: rgb(9 9 10 / 0.78);
+  background: color-mix(in srgb, var(--ink) 78%, transparent);
   backdrop-filter: blur(6px);
   border: 1px solid var(--line-2);
   border-radius: 999px;
@@ -1330,7 +1310,7 @@ em,
 .field textarea:focus,
 .field select:focus {
   border-color: var(--bone);
-  box-shadow: 0 0 0 3px rgb(236 235 231 / 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bone) 12%, transparent);
   outline: none;
 }
 .field input[aria-invalid='true'] {
@@ -1348,13 +1328,13 @@ em,
   font-size: 15px;
 }
 .alert.error {
-  border-color: rgb(240 139 127 / 0.5);
-  background: rgb(240 139 127 / 0.08);
+  border-color: color-mix(in srgb, var(--err) 50%, transparent);
+  background: color-mix(in srgb, var(--err) 8%, transparent);
   color: var(--err);
 }
 .alert.ok {
-  border-color: rgb(122 212 154 / 0.5);
-  background: rgb(122 212 154 / 0.08);
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
   color: var(--ok);
 }
 .empty {
@@ -1534,12 +1514,12 @@ em,
 }
 .result.ok .badge-icon {
   color: var(--ok);
-  background: rgb(122 212 154 / 0.08);
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
   animation: pop 0.6s var(--spring);
 }
 .result.bad .badge-icon {
   color: var(--err);
-  background: rgb(240 139 127 / 0.08);
+  background: color-mix(in srgb, var(--err) 8%, transparent);
 }
 @keyframes pop {
   from {
@@ -1937,7 +1917,11 @@ em,
   bottom: -6%;
   height: 12%;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(185 188 194 / 0.16), transparent);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--steel) 16%, transparent),
+    transparent
+  );
   pointer-events: none;
 }
 .live-eye-hero {

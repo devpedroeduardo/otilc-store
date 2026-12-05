@@ -2,6 +2,7 @@ import { AdminReveal } from '@/components/view-transition';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
+import { getBrand } from '@/lib/brand';
 import { ProductEditor } from '@/components/admin/product-editor';
 import { ArrowIcon, ExternalIcon } from '@/components/icons';
 import { adminApi } from '@/lib/admin-api';
@@ -32,7 +33,11 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
             <ExternalIcon /> Ver na loja
           </Link>
         </div>
-        <ProductEditor product={product} role={user.role} />
+        <ProductEditor
+          product={product}
+          role={user.role}
+          showCondition={getBrand().features.condition}
+        />
       </div>
     </AdminReveal>
   );

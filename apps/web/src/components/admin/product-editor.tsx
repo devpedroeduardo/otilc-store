@@ -42,10 +42,13 @@ export function ProductEditor({
   product,
   role,
   create = false,
+  showCondition = true,
 }: {
   product?: AdminProductDto;
   role: AdminRole;
   create?: boolean;
+  /** A marca pode esconder a condição da peça; o valor que já existe fica como está. */
+  showCondition?: boolean;
 }) {
   const router = useRouter();
   const [notice, setNotice] = useState('');
@@ -73,7 +76,11 @@ export function ProductEditor({
       description: data.get('description') || null,
       note: data.get('note') || null,
       priceCents: Number(data.get('priceCents')),
-      condition: data.get('condition') === '' ? null : Number(data.get('condition')),
+      condition: showCondition
+        ? data.get('condition') === ''
+          ? null
+          : Number(data.get('condition'))
+        : (product?.condition ?? null),
       status: data.get('status'),
       featured: data.get('featured') === 'on',
       categorySlug: data.get('categorySlug'),
@@ -211,7 +218,7 @@ export function ProductEditor({
               </div>
             </fieldset>
             <fieldset>
-              <legend>Preço e condição</legend>
+              <legend>{showCondition ? 'Preço e condição' : 'Preço'}</legend>
               <div className="field">
                 <label className="field">
                   Preço em centavos
@@ -228,23 +235,25 @@ export function ProductEditor({
                   Na loja: {formatBRL(Number.isFinite(draft.priceCents) ? draft.priceCents : 0)}
                 </span>
               </div>
-              <div className="field">
-                <label className="field">
-                  Condição (0 a 10)
-                  <input
-                    name="condition"
-                    type="number"
-                    min="0"
-                    max="10"
-                    step="0.1"
-                    defaultValue={product?.condition ?? ''}
-                    disabled={!owner}
-                  />
-                </label>
-                <span className="hint">
-                  Vazio para peça nova. {conditionLabel(draft.condition)}.
-                </span>
-              </div>
+              {showCondition && (
+                <div className="field">
+                  <label className="field">
+                    Condição (0 a 10)
+                    <input
+                      name="condition"
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      defaultValue={product?.condition ?? ''}
+                      disabled={!owner}
+                    />
+                  </label>
+                  <span className="hint">
+                    Vazio para peça nova. {conditionLabel(draft.condition)}.
+                  </span>
+                </div>
+              )}
             </fieldset>
             <fieldset>
               <legend>Publicação</legend>
@@ -289,7 +298,7 @@ export function ProductEditor({
               <ProductStatus status={draft.status} />
             </header>
             <div className="body preview" aria-hidden="true">
-              <ProductCard product={preview} morph={false} />
+              <ProductCard product={preview} morph={false} showCondition={showCondition} />
             </div>
           </section>
 
