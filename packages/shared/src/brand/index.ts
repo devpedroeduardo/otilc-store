@@ -15,6 +15,6 @@ export const brands: Readonly<Record<BrandSlug, Brand>> = { otilc: otilcBrand, d
 export function resolveBrand(value: unknown): Brand {
   if (value === undefined) return brands.otilc;
   const parsed = brandSlugSchema.safeParse(value);
-  if (!parsed.success) throw new Error(`Marca desconhecida em STORE_BRAND.`);
+  if (!parsed.success) throw new Error('Marca desconhecida em STORE_BRAND.');
   return brands[parsed.data];
 }

@@ -81,3 +81,5 @@ export const brandSchema = z.object({
   }),
 });
 export type Brand = z.infer<typeof brandSchema>;
+/** Mesmo tipo, no nome que a loja usa para os DTOs do shared. */
+export type BrandDto = Brand;
