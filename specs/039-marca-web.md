@@ -28,20 +28,21 @@ A web sobe com `STORE_BRAND=otilc` (padrão, idêntica à de hoje) ou `STORE_BRA
 - A web lê `STORE_BRAND` no servidor e resolve o pacote com o `resolveBrand` do shared. Sem valor, `otilc`. A marca entra no build: um build por marca.
 - O pacote só é lido em Server Components e módulos de servidor. Componentes cliente recebem por props só o que exibem. Assim o JS servido na demo não carrega textos nem paleta da OTILC.
 - `apps/web/.env.example` ganha `STORE_BRAND=otilc`.
+- A chave do carrinho no navegador (`otilc:cart:v1`, `cart-context.tsx:26`) chega ao componente por prop. A OTILC mantém a chave atual, para nenhum carrinho aberto se perder; a demo usa uma chave neutra.
 
 ### Textos, assets e cores
 
 - Todo texto de marca visível sai do pacote: metadata (title, template, description, themeColor, ícones), arias, home, rodapé, 404, checkout, login e menu do painel.
 - Os assets vão de `public/brand/` para `public/brands/otilc/`, e os caminhos vêm do pacote. O resultado na OTILC é o mesmo de hoje.
 - A Loja Demo usa como `logo` e `logoSmall` um wordmark "Loja Demo" só de texto em SVG, com favicon e apple-touch-icon simples, em `public/brands/demo/`. Não tem logo desenhado nem `eye`/`wordmark`.
-- Os tokens de `globals.css` passam a ser valores por marca (atributo `data-brand` no `<html>` ou um CSS por marca). SILVER e BLUE do `live-eye.tsx` viram tokens. A paleta da demo é a do pacote (grafite com um acento só).
+- Os tokens de `globals.css` passam a ser valores por marca (atributo `data-brand` no `<html>` ou um CSS por marca). SILVER e BLUE ficam dentro do `live-eye.tsx`, que só a OTILC usa: ele é carregado por `next/dynamic` apenas quando `features.liveEye` está ligada. A paleta da demo é a do pacote (grafite com um acento só).
 - As fontes ficam fora do contrato da 038 e mudam pelo CSS por marca. A OTILC mantém as três de hoje e a demo usa a pilha de fontes do sistema, sem fonte nova.
 - Os campos do pacote estão na nota "spec-038 Marca configurável". Se faltar algum texto (ticker, "Sobre o drop", 404...), a Faísca pede à Bússola, que leva à Forja.
 
 ### Blocos ligados pela config
 
-- `features.liveEye`: liga o olho vivo da home e as imagens do olho (404, checkout, login). Desligado, a demo mostra um hero genérico com título e texto do pacote, sem animação nova, e as outras telas ficam sem a imagem.
-- `features.brandStory`: liga "Veja além" e as seções de história da marca. Desligado, essas seções não renderizam.
+- `features.liveEye`: liga o olho vivo (carregado sob demanda) da home e as imagens do olho (404, checkout, login). Desligado, a demo mostra um hero genérico com título e texto do pacote, sem animação nova, e as outras telas ficam sem a imagem.
+- `features.brandStory`: liga o footer-mark e a arte do login com "Veja além" (heroTitle + heroHighlight). Desligado, eles não renderizam.
 - `features.condition`: desligado, somem o badge de condição, o "NOVO" e a explicação na página do produto, e o campo some do editor de produto no painel. A API e os dados não mudam.
 - Na demo, as três ficam desligadas, como define a 038.
 
