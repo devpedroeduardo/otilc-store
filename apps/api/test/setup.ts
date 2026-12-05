@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { createApp } from '../src/bootstrap';
+import { createApp, type CreateAppOptions } from '../src/bootstrap';
 import { loadEnv } from '../src/config/env';
 import { createDatabase, type Database } from '../src/db/client';
 import { runMigrations } from '../src/db/migrate';
@@ -17,12 +17,14 @@ export interface TestContext {
   pool: Pool;
 }
 
-export async function setupTestApp(): Promise<TestContext> {
+/** `options.logStream` captura o log JSON (spec-040); sem ele, o log fica silencioso. */
+export async function setupTestApp(options: CreateAppOptions = {}): Promise<TestContext> {
   await runMigrations(TEST_DATABASE_URL);
   const { db, pool } = createDatabase(TEST_DATABASE_URL);
   await seed(db);
   const app = await createApp(
     loadEnv({ NODE_ENV: 'test', DATABASE_URL: TEST_DATABASE_URL, ORDER_HOLD_MINUTES: '30' }),
+    options,
   );
   // Escuta numa porta livre: as requisições simultâneas dos testes usam o mesmo servidor.
   await app.listen(0);
