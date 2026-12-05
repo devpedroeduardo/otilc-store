@@ -65,7 +65,11 @@ export default defineConfig({
           ? `rm -rf .next && npx next build && npx next start -p ${WEB_PORT}`
           : `rm -rf .next/cache/fetch-cache && npx next dev -p ${WEB_PORT}`,
       cwd: './apps/web',
-      url: WEB_URL,
+      // O Playwright sobe os servidores ANTES do globalSetup (que faz o seed) e confere a prontidão
+      // com um GET nesta URL. A home busca o catálogo, e o data cache do Next (revalidate de 30 s)
+      // guardaria o catálogo vazio daquele instante, que o primeiro teste leria. A página de login
+      // do painel não busca catálogo.
+      url: `${WEB_URL}/admin/login`,
       reuseExistingServer: false,
       timeout: E2E_BRAND === 'demo' ? 300_000 : 180_000,
       // Variáveis do processo têm precedência sobre o .env.local.
