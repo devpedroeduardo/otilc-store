@@ -26,6 +26,15 @@ class BoomController {
     throw new Error('falha inesperada para ana@example.com');
   }
 
+  @Get('vazou')
+  vazou(): never {
+    // Mensagem de erro com telefone e credenciais, como uma resposta de API externa repetida.
+    throw new Error(
+      'cliente (11) 91234-5678 recusado: Bearer teste-bearer-0123456789, token=teste-token-cru, ' +
+        'ts=1700000000,v1=teste-assinatura-hex',
+    );
+  }
+
   @Get('indisponivel')
   indisponivel(): never {
     throw new ServiceUnavailableException();
@@ -103,5 +112,20 @@ describe('SentryExceptionFilter (spec-040)', () => {
     const reqLine = logs.lines.find((l) => l.msg === 'request errored' || l.res);
     expect(reqLine?.correlationId).toBe('teste-corr-log');
     expect(reqLine?.level).toBe('error');
+  });
+
+  it('a linha de log do 500 não tem telefone nem credencial vindos de err.message', async () => {
+    logs.clear();
+    await http().get('/teste/vazou').expect(500);
+    const raw = logs.raw();
+    for (const leaked of [
+      /91234-5678/,
+      /teste-bearer/,
+      /teste-token-cru/,
+      /teste-assinatura-hex/,
+    ]) {
+      expect(raw).not.toMatch(leaked);
+    }
+    expect(raw).toContain('[telefone]');
   });
 });

@@ -101,6 +101,32 @@ describe('Sentry (spec-040)', () => {
     expect(out.breadcrumbs?.[0].data).toEqual({ url: 'https://x.example.test/a', status: 200 });
   });
 
+  it('beforeSend tira telefone e credenciais de mensagens e de err.message', () => {
+    const leaky =
+      'cliente (11) 91234-5678 e 11912345678, Authorization: Bearer teste-bearer-0123456789, ' +
+      'access_token=teste-query-token, x-signature: ts=1700000000,v1=teste-assinatura-hex';
+    const out = beforeSend({
+      type: undefined,
+      message: leaky,
+      logentry: { message: leaky },
+      exception: { values: [{ type: 'Error', value: leaky }] },
+      breadcrumbs: [{ category: 'console', message: leaky }],
+      extra: { detalhe: leaky },
+    });
+
+    const raw = JSON.stringify(out);
+    for (const leaked of [
+      /91234-5678/,
+      /11912345678/,
+      /teste-bearer/,
+      /teste-query-token/,
+      /teste-assinatura-hex/,
+    ]) {
+      expect(raw).not.toMatch(leaked);
+    }
+    expect(out.exception?.values?.[0].value).toContain('[telefone]');
+  });
+
   it('beforeBreadcrumb tira corpo e query de breadcrumbs de console e HTTP', () => {
     const crumb = beforeBreadcrumb({
       category: 'console',
