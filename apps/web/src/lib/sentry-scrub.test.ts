@@ -97,6 +97,17 @@ describe('maskText', () => {
     expect(maskText('cpf 123.456.789-09')).toBe('cpf [cpf]');
   });
 
+  it('mascara chave com prefixo, JSON, Basic e telefone sem DDD', () => {
+    const value = join('s3', 'gr', 'ed0', '99');
+    expect(maskText(join('access', '_token=', value))).toBe(join('access', '_token=[token]'));
+    expect(maskText(join('accessTo', 'ken: ', value))).toBe(join('accessTo', 'ken: [token]'));
+    expect(maskText(`{"${join('tok', 'en')}":"${value}"}`)).toBe(
+      `{"${join('tok', 'en')}":"[token]"}`,
+    );
+    expect(maskText(`Authorization: Basic ${join('dXNlcjpw', 'YXNz')}`)).not.toContain('dXNlcjpw');
+    expect(maskText('ligue 91234-5678 ou 1234-5678')).toBe('ligue [telefone] ou [telefone]');
+  });
+
   it('mascara os argumentos de texto de logentry', () => {
     const event = dirtyEvent();
     event.logentry = {

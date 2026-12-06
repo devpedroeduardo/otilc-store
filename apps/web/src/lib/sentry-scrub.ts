@@ -13,13 +13,15 @@ const SENSITIVE_KEY =
 const MASKS: [RegExp, string][] = [
   [/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, '[email]'],
   [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [token]'],
+  [/\bBasic\s+[A-Za-z0-9+/=]{6,}/gi, 'Basic [token]'],
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]'],
   [/\b(?:sk|pk|rk|whsec)_[A-Za-z0-9_]{8,}/g, '[token]'],
   // Access token do Mercado Pago: APP_USR-<números>-<hex>-<números> ou TEST-<...>.
   [/\b(?:APP_USR|TEST)-[A-Za-z0-9-]{16,}/g, '[token]'],
   [
-    /\b(token|secret|senha|password|passwd|api[-_]?key|authorization|cookie|admin_session|session)(\s*[=:]\s*)(?!Bearer\b)[^\s,;&"']+/gi,
-    '$1$2[token]',
+    // Também `access_token=`, `accessToken:` e JSON (`"token":"valor"`): a chave pode ter prefixo e aspas.
+    /(["']?[\w-]*(?:token|secret|senha|password|passwd|api[-_]?key|authorization|cookie|session)["']?)(\s*[=:]\s*)(["']?)(?!(?:Bearer|Basic)\b)[^\s,;&"']+/gi,
+    '$1$2$3[token]',
   ],
   [/\b[A-Fa-f0-9]{32,}\b/g, '[token]'],
   // Segredo opaco longo (token de sessão em base64url, por exemplo). UUID tem 36 e não entra.
@@ -31,6 +33,8 @@ const MASKS: [RegExp, string][] = [
     /(?<![\w-])(?:\+?55[\s.-]?)?(?:\(?\d{2}\)?[\s.-]?)(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?![\w-])/g,
     '[telefone]',
   ],
+  // Telefone local sem DDD: 91234-5678 e 1234-5678.
+  [/(?<![\w-])9?\d{4}-\d{4}(?![\w-])/g, '[telefone]'],
 ];
 
 export function maskText(text: string): string {
@@ -39,7 +43,7 @@ export function maskText(text: string): string {
 
 function maskDeep(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return maskText(value);
-  if (depth > 6 || value === null || typeof value !== 'object') return value;
+  if (depth > 8 || value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((item) => maskDeep(item, depth + 1));
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
