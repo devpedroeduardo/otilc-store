@@ -9,6 +9,7 @@ import type {
   Paginated,
 } from '@otilc/shared';
 import type * as MockModule from './admin-api.mock';
+import { currentRequestId, REQUEST_ID_HEADER } from './correlation';
 
 const mock = process.env.NEXT_PUBLIC_ADMIN_MOCK === '1';
 // O valor da env é fixo no build (next.config.ts). Com o mock desligado, o webpack descarta o
@@ -30,11 +31,17 @@ export type AdminApiError = RealAdminApiError;
 export const AdminApiError: typeof RealAdminApiError =
   mockModule?.AdminApiError ?? RealAdminApiError;
 
+/** Cabeçalho do id de correlação, só para chamadas feitas no servidor (spec-041). */
+async function correlationHeader(): Promise<Record<string, string>> {
+  const id = await currentRequestId();
+  return id ? { [REQUEST_ID_HEADER]: id } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit, cookie?: string): Promise<T> {
   const headers = {
     'content-type': 'application/json',
     ...init?.headers,
-    ...(cookie ? { cookie } : {}),
+    ...(cookie ? { cookie, ...(await correlationHeader()) } : {}),
   };
   const url = cookie
     ? `${process.env.API_URL ?? 'http://localhost:3333'}/api/admin${path}`
@@ -71,7 +78,7 @@ export const adminApi = {
   session: async (cookie: string) => {
     if (mock) return mockAdminApi.me();
     const response = await fetch(`${process.env.API_URL ?? 'http://localhost:3333'}/api/admin/me`, {
-      headers: cookie ? { cookie } : {},
+      headers: cookie ? { cookie, ...(await correlationHeader()) } : {},
       cache: 'no-store',
     });
     if (response.status === 401) return null;
