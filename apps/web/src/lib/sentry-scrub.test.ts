@@ -84,8 +84,36 @@ describe('maskText', () => {
     expect(maskText('0123456789abcdef0123456789abcdef')).toBe('[token]');
   });
 
+  it('mascara token do Mercado Pago, cookie de sessão, segredo opaco longo e CPF', () => {
+    const mp = 'APP_USR-1234567890123456-120512-0a1b2c3d4e5f60718293a4b5c6d7e8f9-123456789';
+    expect(maskText(`erro com ${mp}`)).toBe('erro com [token]');
+    expect(maskText('TEST-1234567890123456-120512-abcdef')).toBe('[token]');
+    expect(maskText('cookie admin_session=Zk3pQ9vLx2mN8aB7cD4eF5gH6iJ0kL1mN2oP3qR4sT5')).toBe(
+      'cookie admin_session=[token]',
+    );
+    expect(maskText('valor Zk3pQ9vLx2mN8aB7cD4eF5gH6iJ0kL1mN2oP3qR4sT5 solto')).toBe(
+      'valor [token] solto',
+    );
+    expect(maskText('cpf 123.456.789-09')).toBe('cpf [cpf]');
+  });
+
+  it('mascara os argumentos de texto de logentry', () => {
+    const event = dirtyEvent();
+    event.logentry = {
+      message: 'Falha %s %s',
+      params: ['ana@example.com', { nota: 'fone (11) 91234-5678', senha: 'x' }] as never,
+    };
+    const out = JSON.stringify(scrubEvent(event).logentry);
+    expect(out).not.toContain('ana@example.com');
+    expect(out).not.toContain('91234-5678');
+    expect(out).toContain('[Filtered]');
+  });
+
   it('deixa passar texto sem dado pessoal', () => {
     expect(maskText('A API respondeu 500 em /products')).toBe('A API respondeu 500 em /products');
-    expect(maskText('pedido 9d2f3c4e-1111-4222-8333-444455556666')).toContain('pedido');
+    expect(maskText('pedido 9d2f3c4e-1111-4222-8333-444455556666')).toBe(
+      'pedido 9d2f3c4e-1111-4222-8333-444455556666',
+    );
+    expect(maskText('sessão expirada, tente de novo')).toBe('sessão expirada, tente de novo');
   });
 });

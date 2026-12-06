@@ -15,11 +15,17 @@ const MASKS: [RegExp, string][] = [
   [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [token]'],
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]'],
   [/\b(?:sk|pk|rk|whsec)_[A-Za-z0-9_]{8,}/g, '[token]'],
+  // Access token do Mercado Pago: APP_USR-<números>-<hex>-<números> ou TEST-<...>.
+  [/\b(?:APP_USR|TEST)-[A-Za-z0-9-]{16,}/g, '[token]'],
   [
-    /\b(token|secret|senha|password|passwd|api[-_]?key|authorization)(\s*[=:]\s*)(?!Bearer\b)[^\s,;&"']+/gi,
+    /\b(token|secret|senha|password|passwd|api[-_]?key|authorization|cookie|admin_session|session)(\s*[=:]\s*)(?!Bearer\b)[^\s,;&"']+/gi,
     '$1$2[token]',
   ],
   [/\b[A-Fa-f0-9]{32,}\b/g, '[token]'],
+  // Segredo opaco longo (token de sessão em base64url, por exemplo). UUID tem 36 e não entra.
+  [/\b[A-Za-z0-9_-]{40,}\b/g, '[token]'],
+  // CPF com pontuação.
+  [/(?<![\w-])\d{3}\.\d{3}\.\d{3}-\d{2}(?![\w-])/g, '[cpf]'],
   // Telefone brasileiro com ou sem DDI, DDD e hífen: 11 91234-5678, +55 (11) 1234-5678, 11912345678.
   [
     /(?<![\w-])(?:\+?55[\s.-]?)?(?:\(?\d{2}\)?[\s.-]?)(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?![\w-])/g,
@@ -56,6 +62,7 @@ export function scrubEvent<T extends ErrorEvent>(event: T): T {
   }
   if (event.message) event.message = maskText(event.message);
   if (event.logentry?.message) event.logentry.message = maskText(event.logentry.message);
+  if (event.logentry?.params) event.logentry.params = maskDeep(event.logentry.params) as [];
   for (const exception of event.exception?.values ?? []) {
     if (exception.value) exception.value = maskText(exception.value);
   }
