@@ -45,3 +45,9 @@ services:
         sync: false
       - key: EMAIL_REPLY_TO
         sync: false
+      # Observabilidade (spec-040). Vazio, LOG_LEVEL vale info. Sem SENTRY_DSN, o Sentry fica
+      # desligado; o DSN é do Pedro e só existe no painel. RENDER_GIT_COMMIT o Render já preenche.
+      - key: LOG_LEVEL
+        sync: false
+      - key: SENTRY_DSN
+        sync: false

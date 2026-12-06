@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from 
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { ENV, type Env } from '../config/env';
 import { DB, type Database } from '../db/client';
+import { jobFailed, runJob } from '../observability/job-context';
 import { payments } from '../db/schema';
 import { PIX_PROVIDER, PixProviderError, isOrderId, type PixProvider } from './mercadopago.client';
 import { PaymentTransitionService } from './payment-transition.service';
@@ -77,11 +78,11 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
   onModuleInit(): void {
     if (this.env.NODE_ENV === 'test' || !this.provider) return;
     // Uma rodada lenta (Mercado Pago devagar) não se sobrepõe à seguinte nesta instância.
-    const tick = skipIfRunning(
-      () => this.reconcile(),
-      (err) => this.logger.error(err),
+    const tick = skipIfRunning(() => this.reconcile(), jobFailed(this.logger));
+    this.timer = setInterval(
+      () => void runJob('payment-reconciliation', tick),
+      this.env.PAYMENT_RECONCILIATION_INTERVAL_MS,
     );
-    this.timer = setInterval(() => void tick(), this.env.PAYMENT_RECONCILIATION_INTERVAL_MS);
     this.timer.unref();
   }
 

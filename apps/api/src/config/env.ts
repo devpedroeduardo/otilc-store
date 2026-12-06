@@ -65,6 +65,14 @@ const envSchema = z
       .min(5_000)
       .max(60 * 60_000)
       .default(30_000),
+    // Observabilidade (spec-040). Log em JSON no nível escolhido; Sentry só com DSN.
+    LOG_LEVEL: z.preprocess(
+      blankAsMissing,
+      z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    ),
+    SENTRY_DSN: z.preprocess(blankAsMissing, z.url().max(500).optional()),
+    // Commit do deploy, preenchido pelo Render: vira o `release` do Sentry.
+    RENDER_GIT_COMMIT: z.preprocess(blankAsMissing, z.string().max(64).optional()),
   })
   .superRefine((env, ctx) => {
     if (env.EMAIL_PROVIDER === 'resend') {

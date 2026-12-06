@@ -4,6 +4,7 @@ import { Writable } from 'node:stream';
 import { createAdminUser, newAdminSchema } from '../admin-auth/new-admin';
 import { loadEnv } from '../config/env';
 import { createDatabase } from '../db/client';
+import { maskEmail } from '../observability/redact';
 
 /**
  * Cria um usuário do painel pelo terminal (ADR 0002): `npm run admin:create -w @otilc/api`.
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
   const { db, pool } = createDatabase(env.DATABASE_URL);
   try {
     const user = await createAdminUser(db, parsed.data);
-    console.log(`Admin criado: ${user.email} (${user.role}).`);
+    console.log(`Admin criado: ${maskEmail(user.email)} (${user.role}).`);
   } catch (err) {
     if (isUniqueViolation(err)) throw new ScriptError('Já existe um admin com esse e-mail.');
     throw err;

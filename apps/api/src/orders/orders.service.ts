@@ -34,7 +34,7 @@ export class OrdersService {
     // Mesma ordem de trava do painel e do job de expiração (evita deadlock).
     const items = lockOrder(input.items);
 
-    return this.db.transaction(async (tx) => {
+    const created = await this.db.transaction(async (tx) => {
       const found = await tx
         .select({
           variantId: variants.id,
@@ -115,6 +115,9 @@ export class OrdersService {
         items: lines,
       };
     });
+    // Só ids: dados do cliente nunca vão para o log.
+    this.logger.log(`Pedido ${created.number} criado (${created.id}).`);
+    return created;
   }
 
   async findById(id: string): Promise<OrderDto> {

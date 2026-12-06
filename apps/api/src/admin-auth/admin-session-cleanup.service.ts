@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { ENV, type Env } from '../config/env';
+import { runJob } from '../observability/job-context';
 import { AdminAuthService } from './admin-auth.service';
 
 /** A cada 10 minutos, apaga do banco as sessões de admin que já venceram. */
@@ -15,9 +16,11 @@ export class AdminSessionCleanupService implements OnModuleInit, OnApplicationSh
 
   onModuleInit(): void {
     if (this.env.NODE_ENV === 'test') return;
-    this.timer = setInterval(() => {
-      this.auth.deleteExpiredSessions().catch((err) => this.logger.error(err));
-    }, 10 * 60_000);
+    this.timer = setInterval(
+      () =>
+        void runJob('admin-session-cleanup', () => this.auth.deleteExpiredSessions(), this.logger),
+      10 * 60_000,
+    );
     this.timer.unref();
   }
 
