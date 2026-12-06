@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createApp } from '../src/bootstrap';
+import { createApp, type CreateAppOptions } from '../src/bootstrap';
 import { loadEnv } from '../src/config/env';
 import { createDatabase } from '../src/db/client';
 import { runMigrations } from '../src/db/migrate';
@@ -20,9 +20,13 @@ export const WEBHOOK_SECRET = randomBytes(32).toString('hex');
 /**
  * Como `setupTestApp`, mas com o Pix ligado (variáveis fictícias). O cliente do Mercado Pago real
  * é criado, e os testes substituem as duas chamadas com `jest.spyOn`: nada sai para a rede.
- * `extraEnv` acrescenta variáveis, como as do e-mail (spec-036).
+ * `extraEnv` acrescenta variáveis, como as do e-mail (spec-036). `options.logStream` captura o log
+ * JSON (spec-040).
  */
-export async function setupPixTestApp(extraEnv: Record<string, string> = {}): Promise<TestContext> {
+export async function setupPixTestApp(
+  extraEnv: Record<string, string> = {},
+  options: CreateAppOptions = {},
+): Promise<TestContext> {
   await runMigrations(TEST_DATABASE_URL);
   const { db, pool } = createDatabase(TEST_DATABASE_URL);
   await seed(db);
@@ -35,6 +39,7 @@ export async function setupPixTestApp(extraEnv: Record<string, string> = {}): Pr
       MP_WEBHOOK_SECRET: WEBHOOK_SECRET,
       ...extraEnv,
     }),
+    options,
   );
   await app.listen(0);
   return { app, db, pool };

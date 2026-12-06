@@ -3,6 +3,7 @@ import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { brandConfig, ENV, emailConfig, type Env } from '../config/env';
 import { DB, type Database } from '../db/client';
 import { emailOutbox, orderItems, orders } from '../db/schema';
+import { jobFailed, runJob } from '../observability/job-context';
 import type { Tx } from '../orders/order-stock';
 import { reconciliationDelayMs } from '../payments/reconciliation-backoff';
 import { skipIfRunning } from '../payments/skip-if-running';
@@ -62,10 +63,8 @@ export class EmailOutboxService implements OnModuleInit, OnApplicationShutdown {
   onModuleInit(): void {
     // Em teste, os e2e chamam `run()` direto e o `kick()` não faz nada.
     if (this.env.NODE_ENV === 'test') return;
-    this.tick = skipIfRunning(
-      () => this.run(),
-      (err) => this.logger.error(err),
-    );
+    const tick = skipIfRunning(() => this.run(), jobFailed(this.logger));
+    this.tick = () => runJob('email-outbox', tick);
     this.timer = setInterval(() => void this.tick?.(), this.env.EMAIL_OUTBOX_INTERVAL_MS);
     this.timer.unref();
   }

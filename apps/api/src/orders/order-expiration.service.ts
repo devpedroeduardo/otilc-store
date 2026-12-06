@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { ENV, type Env } from '../config/env';
+import { jobFailed, runJob } from '../observability/job-context';
 import { PaymentReconciliationService } from '../payments/payment-reconciliation.service';
 import { skipIfRunning } from '../payments/skip-if-running';
 import { OrdersService } from './orders.service';
@@ -22,11 +23,8 @@ export class OrderExpirationService implements OnModuleInit, OnApplicationShutdo
   onModuleInit(): void {
     if (this.env.NODE_ENV === 'test') return;
     // Cancelamentos lentos no Mercado Pago não sobrepõem uma rodada à seguinte nesta instância.
-    const tick = skipIfRunning(
-      () => this.run(),
-      (err) => this.logger.error(err),
-    );
-    this.timer = setInterval(() => void tick(), 60_000);
+    const tick = skipIfRunning(() => this.run(), jobFailed(this.logger));
+    this.timer = setInterval(() => void runJob('order-expiration', tick), 60_000);
     this.timer.unref();
   }
 
