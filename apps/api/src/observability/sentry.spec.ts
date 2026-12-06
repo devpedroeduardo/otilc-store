@@ -101,7 +101,7 @@ describe('Sentry (spec-040)', () => {
     expect(out.breadcrumbs?.[0].data).toEqual({ url: 'https://x.example.test/a', status: 200 });
   });
 
-  it('beforeSend tira telefone e credenciais de mensagens e de err.message', () => {
+  it('beforeSend tira telefone e credenciais de mensagens, err.message, contexts e tags', () => {
     const leaky =
       'cliente (11) 91234-5678 e 11912345678, Authorization: Bearer teste-bearer-0123456789, ' +
       'access_token=teste-query-token, x-signature: ts=1700000000,v1=teste-assinatura-hex';
@@ -112,6 +112,8 @@ describe('Sentry (spec-040)', () => {
       exception: { values: [{ type: 'Error', value: leaky }] },
       breadcrumbs: [{ category: 'console', message: leaky }],
       extra: { detalhe: leaky },
+      contexts: { pagamento: { payerEmail: 'ana@example.com', detalhe: 'cpf 123.456.789-09' } },
+      tags: { correlation_id: 'teste-corr-1', job: 'payment-reconciliation', detalhe: leaky },
     });
 
     const raw = JSON.stringify(out);
@@ -121,10 +123,15 @@ describe('Sentry (spec-040)', () => {
       /teste-bearer/,
       /teste-query-token/,
       /teste-assinatura-hex/,
+      /ana@example\.com/,
+      /123\.456\.789-09/,
     ]) {
       expect(raw).not.toMatch(leaked);
     }
     expect(out.exception?.values?.[0].value).toContain('[telefone]');
+    expect(out.tags?.correlation_id).toBe('teste-corr-1');
+    expect(out.tags?.job).toBe('payment-reconciliation');
+    expect(out.contexts?.pagamento).toEqual({ payerEmail: '[redacted]', detalhe: 'cpf [cpf]' });
   });
 
   it('beforeBreadcrumb tira corpo e query de breadcrumbs de console e HTTP', () => {

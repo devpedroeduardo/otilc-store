@@ -16,6 +16,9 @@ export const SENSITIVE_KEYS = [
   'email',
   'phone',
   'payer',
+  'payerFirstName',
+  'payerEmail',
+  'cpf',
 ] as const;
 
 export const REDACTED = '[redacted]';
@@ -37,11 +40,39 @@ const EMAIL_IN_TEXT = /[\w.%+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/g;
 const AUTH_SCHEME_IN_TEXT = /\b([Bb]earer|BEARER|Basic)\s+[A-Za-z0-9._~+/=-]{8,2048}/g;
 
 /** `x-signature` do Mercado Pago (`ts=...,v1=...`), com ou sem o nome do cabeçalho. */
-const SIGNATURE_IN_TEXT = /\bts=\d{1,20},\s?v1=[^\s"',;]{1,256}/gi;
+const SIGNATURE_IN_TEXT = /\bts=\d{1,20},\s?v1=[^\s"',;\\]{1,256}/gi;
 
-/** Credencial em `chave=valor` ou `chave: valor` (query, cookie, mensagem de erro). */
+/**
+ * Credencial em `chave=valor` ou `chave: valor` (query, cookie, mensagem de erro), inclusive em JSON
+ * dentro da linha do pino, onde as aspas chegam escapadas (`\\"token\\":\\"x\\"`). O valor para na
+ * barra invertida para não quebrar o escape e deixar a linha com JSON inválido.
+ */
 const SECRET_PAIR_IN_TEXT =
-  /\b(access_token|accessToken|token|password|senha|secret|api_key|apikey|admin_session)(["']?\s{0,3}[:=]\s{0,3}["']?)[^\s"'&,;]{1,2048}/gi;
+  /\b(access_token|accessToken|token|password|senha|secret|api_key|apikey|admin_session|session)(\\?["']?\s{0,3}[:=]\s{0,3}\\?["']?)[^\s"'&,;\\]{1,2048}/gi;
+
+/** Cabeçalho `Cookie` ou `Set-Cookie` copiado num texto: o valor inteiro sai. */
+const COOKIE_HEADER_IN_TEXT = /\b(Set-Cookie|Cookie)(\s{0,3}:\s{0,3})[^\r\n"\\]{1,4096}/gi;
+
+/** CPF com pontuação (`123.456.789-09`). */
+const CPF_FORMATTED_IN_TEXT = /(?<![\w.-])\d{3}\.\d{3}\.\d{3}-\d{2}(?![\w.-])/g;
+
+/** Onze dígitos soltos: só viram `[cpf]` se os dígitos verificadores baterem (ver `isCpf`). */
+const ELEVEN_DIGITS_IN_TEXT = /(?<![\w.+-])\d{11}(?![\w-])/g;
+
+/**
+ * Confere os dois dígitos verificadores do CPF. Assim um id numérico de 11 dígitos só é apagado na
+ * coincidência rara de também ser um CPF válido.
+ */
+export function isCpf(digits: string): boolean {
+  if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
+  const nums = [...digits].map(Number);
+  const check = (len: number) => {
+    const sum = nums.slice(0, len).reduce((acc, n, i) => acc + n * (len + 1 - i), 0);
+    const rest = (sum * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  return check(9) === nums[9] && check(10) === nums[10];
+}
 
 /** Tokens com prefixo conhecido: Mercado Pago (`APP_USR-`, `TEST-`) e Resend (`re_`). */
 const PREFIXED_TOKEN_IN_TEXT = /\b(?:APP_USR-|TEST-|re_)[A-Za-z0-9_-]{16,2048}/g;
@@ -63,15 +94,18 @@ const PHONE_DIGITS_IN_TEXT =
 
 /**
  * Tira de texto livre o que pode sair por `err.message` ou mensagem de log: credenciais
- * (Bearer, `token=`, assinatura do MP, tokens com prefixo), e-mails e telefones.
+ * (cookie, Bearer, `token=`, assinatura do MP, tokens com prefixo), e-mails, CPFs e telefones.
  */
 export function scrubText(text: string): string {
   return text
+    .replace(COOKIE_HEADER_IN_TEXT, '$1$2[redacted]')
     .replace(AUTH_SCHEME_IN_TEXT, '$1 [redacted]')
     .replace(SIGNATURE_IN_TEXT, '[redacted]')
     .replace(SECRET_PAIR_IN_TEXT, '$1$2[redacted]')
     .replace(PREFIXED_TOKEN_IN_TEXT, '[redacted]')
     .replace(EMAIL_IN_TEXT, '[email]')
+    .replace(CPF_FORMATTED_IN_TEXT, '[cpf]')
+    .replace(ELEVEN_DIGITS_IN_TEXT, (digits) => (isCpf(digits) ? '[cpf]' : digits))
     .replace(PHONE_IN_TEXT, '[telefone]')
     .replace(PHONE_DIGITS_IN_TEXT, '[telefone]');
 }

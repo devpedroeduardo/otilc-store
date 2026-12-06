@@ -1,7 +1,7 @@
 import pino from 'pino';
 import { captureLogs } from '../../test/log-capture';
 import { basePinoOptions } from './logger';
-import { maskEmail, REDACTED, redactValue, scrubText, SENSITIVE_KEYS } from './redact';
+import { isCpf, maskEmail, REDACTED, redactValue, scrubText, SENSITIVE_KEYS } from './redact';
 
 /** Mensagens de erro com telefone ou credencial em texto livre, em vários formatos. */
 const LEAKY_MESSAGES = [
@@ -17,6 +17,13 @@ const LEAKY_MESSAGES = [
   'resposta com token: teste-token-no-texto',
   'assinatura inválida x-signature: ts=1700000000,v1=teste-assinatura-hex',
   'chave APP_USR-0000000000000000-teste-ficticia rejeitada',
+  'cookie admin_session=teste-sessao-Zk3pQ9vLx2mN8aB7 expirado',
+  'Cookie: admin_session=teste-sessao-cabecalho; outra=teste-outro-cookie',
+  'cpf 123.456.789-09 recusado',
+  'cpf 12345678909 recusado',
+  'MP respondeu {"access_token":"teste-json-token","status":401}',
+  'MP respondeu {"x-signature":"ts=1700000000,v1=teste-sig-json"}',
+  'falha ao cobrar o cliente +55 85 98888-0000',
 ];
 
 /** O que não pode sobrar de LEAKY_MESSAGES depois do redact. */
@@ -28,6 +35,13 @@ const LEAKED_VALUES = [
   /teste-token-no-texto/,
   /teste-assinatura-hex/,
   /APP_USR-0000/,
+  /teste-sessao/,
+  /teste-outro-cookie/,
+  /123\.456\.789-09/,
+  /12345678909/,
+  /teste-json-token/,
+  /teste-sig-json/,
+  /98888-0000/,
 ];
 
 /** Um valor diferente por campo sensível, para provar que nenhum sai no log. */
@@ -73,14 +87,24 @@ describe('redact dos logs (spec-040)', () => {
     const raw = logs.raw();
     for (const leaked of LEAKED_VALUES) expect(raw).not.toMatch(leaked);
     expect(raw).toContain('[telefone]');
+    expect(raw).toContain('[cpf]');
     expect(raw).toContain('[redacted]');
   });
 
   it('não apaga ids, números de pedido, valores e datas do texto', () => {
     const text =
       'Pedido 1042 (550e8400-e29b-41d4-a716-446655440000), pagamento 1234567890, ' +
-      'total 12990, em 2026-12-05T21:01:02.123Z';
+      'pagamento 12345678901, total 12990, em 2026-12-05T21:01:02.123Z';
+    expect(isCpf('12345678901')).toBe(false);
     expect(scrubText(text)).toBe(text);
+  });
+
+  it('isCpf confere os dígitos verificadores', () => {
+    expect(isCpf('12345678909')).toBe(true);
+    expect(isCpf('52998224725')).toBe(true);
+    expect(isCpf('12345678901')).toBe(false);
+    expect(isCpf('11111111111')).toBe(false);
+    expect(isCpf('1234567890')).toBe(false);
   });
 
   it('maskEmail mostra só a primeira letra e o domínio', () => {

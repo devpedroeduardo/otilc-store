@@ -49,7 +49,7 @@ const withoutQuery = (url: string) => url.split(/[?#]/, 1)[0];
 
 /**
  * Tira do evento cookies, cabeçalhos, corpo, query string e usuário, e passa mensagens, erros e
- * `extra` pelo mesmo redact dos logs.
+ * `extra`, `contexts` e `tags` pelo mesmo redact dos logs.
  */
 export function beforeSend(event: SentryEvent): SentryEvent {
   if (event.request) {
@@ -67,6 +67,8 @@ export function beforeSend(event: SentryEvent): SentryEvent {
     if (exception.value) exception.value = scrubText(exception.value);
   }
   if (event.extra) event.extra = redactValue(event.extra) as Record<string, unknown>;
+  if (event.contexts) event.contexts = redactValue(event.contexts) as SentryEvent['contexts'];
+  if (event.tags) event.tags = redactValue(event.tags) as SentryEvent['tags'];
   if (event.breadcrumbs) {
     event.breadcrumbs = event.breadcrumbs.map((crumb) => beforeBreadcrumb(crumb));
   }
