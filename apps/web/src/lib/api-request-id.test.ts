@@ -27,18 +27,14 @@ function sentHeaders(fetchMock: ReturnType<typeof stubFetch>): Record<string, st
 }
 
 describe('id de correlação nas chamadas à API', () => {
-  it('o catálogo manda x-request-id com o id da requisição', async () => {
+  it('o catálogo (cacheado, revalidate) não manda x-request-id, para não furar o cache', async () => {
     headersMock.mockResolvedValue(new Headers({ 'x-request-id': 'req-42' }));
     const fetchMock = stubFetch();
     await getCategories();
-    expect(sentHeaders(fetchMock)['x-request-id']).toBe('req-42');
-  });
-
-  it('sem requisição em curso, chama a API sem o cabeçalho', async () => {
-    headersMock.mockRejectedValue(new Error('fora de uma requisição'));
-    const fetchMock = stubFetch();
-    await getCategories();
+    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect(sentHeaders(fetchMock)['x-request-id']).toBeUndefined();
+    expect(init.headers).toBeUndefined();
+    expect((init as { next?: { revalidate?: number } }).next?.revalidate).toBe(30);
   });
 
   it('o admin no servidor (com cookie) manda x-request-id e mantém o cookie', async () => {

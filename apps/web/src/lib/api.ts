@@ -9,7 +9,6 @@ import {
   type ProductDetailDto,
   type ProductListItemDto,
 } from '@otilc/shared';
-import { currentRequestId, REQUEST_ID_HEADER } from './correlation';
 
 const API_URL = process.env.API_URL ?? 'http://localhost:3333';
 
@@ -23,12 +22,9 @@ export class ApiError extends Error {
 }
 
 async function get<T>(path: string): Promise<T> {
-  // Chamada feita no servidor: leva o id de correlação da requisição da loja (spec-041).
-  const requestId = await currentRequestId();
-  const res = await fetch(`${API_URL}/api${path}`, {
-    headers: requestId ? { [REQUEST_ID_HEADER]: requestId } : undefined,
-    next: { revalidate: 30 },
-  });
+  // Sem `x-request-id` de propósito: no Next 15 o cabeçalho entra na chave do cache e cada visita
+  // viraria uma chamada à API. Resposta vinda do cache não chega à API, então não há o que correlacionar.
+  const res = await fetch(`${API_URL}/api${path}`, { next: { revalidate: 30 } });
   if (!res.ok) throw new ApiError(res.status, `A API respondeu ${res.status} em ${path}`);
   return res.json() as Promise<T>;
 }

@@ -27,7 +27,7 @@ Erros da loja (servidor e navegador) chegam ao Sentry sem dado pessoal, e os do 
 ### Id de correlação na loja
 
 - Um `middleware.ts` novo lê o `x-request-id` da requisição (a mesma regex da API) ou gera um UUID, repassa o id à renderização como cabeçalho de requisição e devolve na resposta em `x-request-id`. O matcher deixa de fora `_next/static`, `_next/image`, imagens e favicon.
-- As funções de `apps/web/src/lib/` que chamam a API no servidor mandam esse id em `x-request-id`. Chamadas feitas no navegador não mudam.
+- As funções de `apps/web/src/lib/` que chamam a API no servidor sem cache (`cache: 'no-store'`, como o `admin-api.ts`) mandam esse id em `x-request-id`. As chamadas cacheadas do catálogo (`revalidate: 30`) não mandam: no Next 15 o cabeçalho entra na chave do cache e cada visita viraria uma chamada à API, e uma resposta vinda do cache não chega à API, então não há o que correlacionar. Chamadas feitas no navegador não mudam.
 - O middleware não pode alterar o comportamento atual de rotas, cookies, redirecionamentos do admin nem o `STORE_BRAND`.
 
 ### Sentry
@@ -73,7 +73,7 @@ Erros da loja (servidor e navegador) chegam ao Sentry sem dado pessoal, e os do 
 ## Critérios de aceite
 
 - [ ] Teste: o middleware devolve `x-request-id` com o id recebido quando ele passa na regex, e um UUID novo quando falta ou é inválido (quebra de linha, 200 caracteres).
-- [ ] Teste: a função de `lib/` que chama a API no servidor envia `x-request-id` com o id da requisição.
+- [ ] Teste: a função de `lib/` que chama a API no servidor sem cache envia `x-request-id` com o id da requisição, e a chamada cacheada do catálogo não envia.
 - [ ] Teste unitário do `beforeSend`: um evento com cookies, cabeçalhos, corpo, query, `user` e e-mail ou telefone na mensagem sai sem esses dados.
 - [ ] Teste: sem `NEXT_PUBLIC_SENTRY_DSN`, nenhum init do Sentry é chamado.
 - [ ] Teste e2e (Playwright): a home responde com `x-request-id`; uma página que estoura erro mostra o `error.tsx` em pt-BR sem detalhe técnico. O e2e-web roda sem DSN e sem tráfego para domínios do Sentry.
