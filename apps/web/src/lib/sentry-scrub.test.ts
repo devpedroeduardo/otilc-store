@@ -108,6 +108,40 @@ describe('maskText', () => {
     expect(maskText('ligue 91234-5678 ou 1234-5678')).toBe('ligue [telefone] ou [telefone]');
   });
 
+  it('mascara o cabeçalho Cookie inteiro, com todos os pares', () => {
+    const sid = join('Zk3p', 'Q9vL');
+    expect(maskText(`Cookie: ${join('admin_', 'session')}=${sid}; tema=escuro; outra=y`)).toBe(
+      'Cookie: [token]',
+    );
+    expect(maskText(`resp Set-Cookie: sid=${sid}; Path=/; HttpOnly`)).toBe(
+      'resp Set-Cookie: [token]',
+    );
+  });
+
+  it('mascara CPF sem pontuação só com dígitos verificadores válidos', () => {
+    const valid = join('5299', '8224', '725');
+    expect(maskText(`cpf ${valid} ok`)).toBe('cpf [cpf] ok');
+    expect(maskText('pagamento 12345678901 ok')).toBe('pagamento 12345678901 ok');
+    expect(maskText('11111111111')).toBe('11111111111');
+  });
+
+  it('não leva tempo quadrático com texto longo', () => {
+    const long = 'a'.repeat(50_000);
+    const start = performance.now();
+    maskText(long);
+    maskText(`${long}=`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it('passa o caminho da URL e a transaction pelo mascaramento', () => {
+    const event = dirtyEvent();
+    event.request = { url: 'https://loja.example.com/pedido/ana@example.com/fone/11912345678?x=1' };
+    event.transaction = 'GET /pedido/ana@example.com';
+    const out = scrubEvent(event);
+    expect(out.request?.url).toBe('https://loja.example.com/pedido/[email]/fone/[telefone]');
+    expect(out.transaction).toBe('GET /pedido/[email]');
+  });
+
   it('mascara os argumentos de texto de logentry', () => {
     const event = dirtyEvent();
     event.logentry = {
