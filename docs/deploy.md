@@ -245,7 +245,7 @@ O `MP_WEBHOOK_SECRET` é a assinatura secreta do webhook da aplicação de teste
 
 1. Render → **New** → **Blueprint** → repositório `otilc-store`, branch `main`, **Blueprint Path** = `render.demo.yaml`. O serviço proposto é o **`loja-demo-api`** (Docker, plano free, região Virginia, health check em `/api/health`). Se aparecer `otilc-api`, o caminho está errado: cancele.
 2. Preencha os cinco segredos da tabela. Em `WEB_ORIGIN`, use por ora `https://placeholder.example.com`.
-3. Acompanhe os logs. A migração roda sozinha a cada start, antes da API (`migrate && main` no `dockerCommand`), porque o plano free não tem Pre-Deploy Command ([deploys](https://render.com/docs/deploys#pre-deploy-command), [Docker](https://render.com/docs/docker)). Não há passo manual de migração no deploy normal. Se a migração falhar, a API não sobe.
+3. Acompanhe os logs. O plano free não tem Pre-Deploy Command ([deploys](https://render.com/docs/deploys#pre-deploy-command), [Docker](https://render.com/docs/docker)), então o `dockerCommand` roda a migração antes da API em todo start: deploy, restart e ao acordar do sono. Não há passo manual de migração no deploy normal. Se a migração falhar, a API não sobe. Num deploy, a versão anterior continua no ar; num restart não há versão anterior servindo, e a demo fica fora até a migração passar.
 4. Anote a URL do serviço e confira `<URL da API demo>/api/health`.
 
 A seção 2 não se aplica aqui: o banco é novo e a primeira subida aplica todas as migrações.
@@ -269,10 +269,12 @@ npm install
 npm run build -w @otilc/shared
 read -rs DATABASE_URL && export DATABASE_URL            # session pooler da demo, digitado sem eco
 export DATABASE_CA_CERT="$(cat CAMINHO/DO/ARQUIVO.crt)" # certificado do projeto da demo
-STORE_BRAND=demo SEED_REMOTE_HOST=<host do pooler> npm run db:seed -w @otilc/api
+STORE_BRAND=demo SEED_REMOTE_TARGET='postgres.<ref-da-demo>@<host do pooler>' npm run db:seed -w @otilc/api
 ```
 
-`<host do pooler>` é só o host que está na `DATABASE_URL`, sem usuário, senha nem porta. Em banco remoto, o seed só roda quando `SEED_REMOTE_HOST` é igual a esse host e `STORE_BRAND=demo` está escrito no comando. O seed remoto da OTILC é bloqueado.
+`SEED_REMOTE_TARGET` é `<usuário>@<host>`, exatamente como estão na `DATABASE_URL`, sem senha nem porta. No pooler, o host é da região e pode ser o mesmo em dois projetos; quem aponta o projeto é o usuário, `postgres.<ref>`. **Copie o `<ref>` do painel do projeto da demo, não da variável que você exportou**: assim, se a `DATABASE_URL` for de outro projeto, o seed recusa.
+
+Em banco remoto, o seed só roda com as três condições: `SEED_REMOTE_TARGET` igual ao usuário e ao host da URL, `STORE_BRAND=demo` escrito e `DATABASE_CA_CERT` definido. Ele também recusa URL com `host`, `hostaddr` ou `user` na query, com mais de um host ou com `%` no host. O seed da OTILC não roda em banco remoto.
 
 A saída esperada começa com `Seed concluído (demo)`. Cada variação entra com estoque 20, para várias pessoas testarem ao mesmo tempo.
 
@@ -298,4 +300,4 @@ No UptimeRobot (seção 9), crie um monitor HTTP(s) para `<URL da API demo>/api/
 BRAND=demo scripts/smoke.sh <URL_DA_API_DEMO> <URL_DA_LOJA_DEMO>
 ```
 
-Além das checagens da seção 7, o script falha se "OTILC" (em qualquer caixa) ou "Veja além" aparecer no corpo, no `<title>` ou nos headers de alguma resposta. Rode depois do primeiro deploy e do seed.
+O `/api/health` espera até 120 s, para o Render free ter tempo de acordar. Além das checagens da seção 7, o script falha se "OTILC" (em qualquer caixa) ou "Veja além" aparecer no corpo, no `<title>` ou nos headers de alguma resposta. Rode depois do primeiro deploy e do seed.
