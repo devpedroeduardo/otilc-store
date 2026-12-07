@@ -115,11 +115,11 @@ O `up` cria as tabelas e não mexe nos dados, mesmo repetido, então a loja come
 
 ### Loja Demo
 
-`STORE_BRAND` escolhe a marca da API e do seed: `otilc` (padrão) ou `demo`, uma loja fictícia com 10 produtos genéricos. Com outro valor, nem a API nem o seed sobem.
+`STORE_BRAND` escolhe a marca da API e do seed: `otilc` (padrão em dev e nos testes) ou `demo`, uma loja fictícia com 10 produtos genéricos. Com outro valor, nem a API nem o seed sobem.
 
 ```bash
 STORE_BRAND=demo npm run db:seed                  # troca o catálogo pelo da Loja Demo
-STORE_BRAND=demo docker compose up --build        # API em contêiner com a marca demo
+STORE_BRAND=demo docker compose up --build        # API e loja em contêiner com a marca demo
 STORE_BRAND=demo docker compose run --rm seed     # seed da demo no banco do compose
 ```
 
@@ -132,7 +132,7 @@ STORE_BRAND=demo npm run dev -w @otilc/web
 STORE_BRAND=demo npm run build -w @otilc/web   # um build por marca
 ```
 
-A marca entra no build, então cada marca tem o seu. Use o mesmo valor na API e na loja. O `Dockerfile` da loja ainda não recebe `STORE_BRAND` (isso fica para a spec de deploy da demo), então a loja que sobe pelo `docker compose` sai com a cara da OTILC, mesmo com a API e o seed da demo. Para ver a Loja Demo completa, suba a API pelo compose e a loja pelos comandos acima. As imagens ficam em `apps/web/public/brands/<marca>/`, e as peças da demo em `apps/web/public/products/demo/`. O E2E da demo roda com `STORE_BRAND=demo npm run test:e2e:web` e confere as telas da loja e do painel contra menções à OTILC.
+A marca entra no build, então cada marca tem o seu. Use o mesmo valor na API e na loja. O `docker compose` repassa `STORE_BRAND` à loja no build e no runtime, então `STORE_BRAND=demo docker compose up --build` sobe a Loja Demo inteira. Todo `next build`, inclusive o local, e a API em produção exigem `STORE_BRAND`: sem ela, o build da loja falha e a API não sobe. As imagens ficam em `apps/web/public/brands/<marca>/`, e as peças da demo em `apps/web/public/products/demo/`. O E2E da demo roda com `STORE_BRAND=demo npm run test:e2e:web` e confere as telas da loja e do painel contra menções à OTILC.
 
 Nesse modo o Pix fica desligado, como no `npm run dev` sem credenciais. Não rode junto com `npm run dev`, porque os dois usam as mesmas portas.
 
@@ -181,6 +181,7 @@ O CI roda a cada push formatação, tipos, testes unitários, testes de integra�
 - [x] E-mail de confirmação do pedido pago, com outbox no banco (envio real em produção depois de verificar o domínio no Resend)
 - [x] Testes E2E da loja e do painel com Playwright, rodando no CI
 - [ ] Deploy: loja na Vercel, API no Render e banco no Supabase ([runbook](docs/deploy.md))
+- [ ] Candidata: pagamento simulado só na Loja Demo, para o pedido chegar a "pago" sem o webhook, que o sandbox do Mercado Pago não entrega
 
 O banco de produção é Supabase (us-east-1), com RLS habilitado em todas as tabelas do `public` e sem policies: a Data API do Supabase (roles `anon` e `authenticated`) não lê nem escreve nada, e a API NestJS, única porta do banco, continua funcionando como antes. Detalhes na [spec-010](specs/010-rls-supabase.md).
 

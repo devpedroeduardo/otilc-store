@@ -1,9 +1,12 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
 import { assertAdminMockOff } from './src/lib/admin-mock-guard';
+import { assertBrandConfigured } from './src/lib/brand';
 
 // Falha o build de produção da Vercel com o mock do admin ligado (spec-016).
 assertAdminMockOff(process.env);
+// Falha o build de produção sem STORE_BRAND, em vez de sair com a marca OTILC (spec-042).
+assertBrandConfigured(process.env);
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

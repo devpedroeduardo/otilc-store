@@ -1,5 +1,6 @@
 {
   "drop": "demo",
+  "stock": 20,
   "categories": [
     { "id": "camisetas", "name": "Camisetas" },
     { "id": "moletons", "name": "Moletons" },

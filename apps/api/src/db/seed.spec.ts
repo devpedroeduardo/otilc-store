@@ -1,4 +1,4 @@
-import { assertLocalDatabaseUrl } from './seed';
+import { assertLocalDatabaseUrl, seedData, seedTarget } from './seed';
 
 describe('assertLocalDatabaseUrl', () => {
   it.each([
@@ -36,5 +36,115 @@ describe('assertLocalDatabaseUrl', () => {
 
   it('recusa URL malformada', () => {
     expect(() => assertLocalDatabaseUrl('isso-nao-e-uma-url')).toThrow(/inválida/i);
+  });
+});
+
+describe('seedTarget (spec-042)', () => {
+  const remoteHost = 'pooler.demo.example.test';
+  const remoteUser = 'postgres.refdemo';
+  const remoteUrl = `postgres://${remoteUser}:teste-ficticio@${remoteHost}:5432/postgres`;
+  const localUrl = 'postgres://otilc:otilc@localhost:5432/otilc';
+  // Certificado fictício: o seedTarget só confere que ele existe.
+  const ca = '-----BEGIN CERTIFICATE-----\nteste\n-----END CERTIFICATE-----';
+  const demoEnv = {
+    STORE_BRAND: 'demo',
+    SEED_REMOTE_TARGET: `${remoteUser}@${remoteHost}`,
+    DATABASE_CA_CERT: ca,
+  };
+
+  it('no banco local, segue a regra da API: sem marca, a OTILC', () => {
+    expect(seedTarget(localUrl, {})).toBe('otilc');
+    expect(seedTarget(localUrl, { STORE_BRAND: '' })).toBe('otilc');
+    expect(seedTarget(localUrl, { STORE_BRAND: 'demo' })).toBe('demo');
+    expect(() => seedTarget(localUrl, { STORE_BRAND: 'outra' })).toThrow(/Marca desconhecida/);
+  });
+
+  it('banco remoto com usuário@host igual, STORE_BRAND=demo e CA: libera a demo', () => {
+    expect(seedTarget(remoteUrl, demoEnv)).toBe('demo');
+  });
+
+  it('mesmo host do pooler com outro usuário (outro projeto): bloqueia', () => {
+    const otherProject = `postgres://postgres.refotilc:teste-ficticio@${remoteHost}:5432/postgres`;
+    expect(() => seedTarget(otherProject, demoEnv)).toThrow(/não é local.*SEED_REMOTE_TARGET/);
+  });
+
+  it('SEED_REMOTE_TARGET ausente, só com o host ou diferente: bloqueia', () => {
+    for (const SEED_REMOTE_TARGET of [
+      undefined,
+      '',
+      remoteHost,
+      `@${remoteHost}`,
+      `${remoteUser}@outro.example.test`,
+      `${remoteUser}@${remoteHost}.`,
+    ]) {
+      expect(() => seedTarget(remoteUrl, { ...demoEnv, SEED_REMOTE_TARGET })).toThrow(
+        /não é local.*SEED_REMOTE_TARGET/,
+      );
+    }
+  });
+
+  it('URL remota sem usuário: bloqueia, mesmo com o alvo "@host"', () => {
+    const url = `postgres://${remoteHost}:5432/postgres`;
+    expect(() => seedTarget(url, { ...demoEnv, SEED_REMOTE_TARGET: `@${remoteHost}` })).toThrow(
+      /não é local/,
+    );
+  });
+
+  it('banco remoto com a OTILC ou sem marca: bloqueia, mesmo com o alvo certo', () => {
+    for (const STORE_BRAND of ['otilc', undefined, '', 'Demo']) {
+      expect(() => seedTarget(remoteUrl, { ...demoEnv, STORE_BRAND })).toThrow(/só a Loja Demo/);
+    }
+  });
+
+  it('banco remoto sem DATABASE_CA_CERT: bloqueia', () => {
+    for (const DATABASE_CA_CERT of [undefined, '']) {
+      expect(() => seedTarget(remoteUrl, { ...demoEnv, DATABASE_CA_CERT })).toThrow(
+        /DATABASE_CA_CERT/,
+      );
+    }
+  });
+
+  it('recusa host ou usuário na query, que o pg usa no lugar dos da URL', () => {
+    for (const url of [
+      'postgres://u:teste-ficticio@localhost:5432/db?host=remoto.example.test',
+      'postgres://u:teste-ficticio@localhost:5432/db?sslmode=require&hostaddr=192.0.2.10',
+      `${remoteUrl}?host=outro.example.test`,
+      `${remoteUrl}?user=postgres.refotilc`,
+    ]) {
+      expect(() => seedTarget(url, demoEnv)).toThrow(/na query, que troca o destino/);
+    }
+  });
+
+  it('recusa mais de um host e host codificado', () => {
+    for (const url of [
+      'postgres://u:teste-ficticio@localhost,remoto.example.test:5432/db',
+      `postgres://${remoteUser}:teste-ficticio@${remoteHost},outro.example.test:5432/postgres`,
+      'postgres://u:teste-ficticio@%6Cocalhost:5432/db',
+    ]) {
+      expect(() => seedTarget(url, demoEnv)).toThrow(/mais de um host ou host codificado/);
+    }
+  });
+
+  it('recusa protocolo que não seja postgres', () => {
+    expect(() => seedTarget('socket://u@localhost/db', {})).toThrow(/postgres:\/\//);
+  });
+
+  it('a mensagem de bloqueio não traz usuário nem senha', () => {
+    let message = '';
+    try {
+      seedTarget(remoteUrl, { STORE_BRAND: 'demo' });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/não é local/);
+    expect(message).not.toContain('teste-ficticio');
+    expect(message).not.toContain(remoteUser);
+  });
+});
+
+describe('estoque do seed (spec-042)', () => {
+  it('a OTILC segue com peça única; a demo tem 20 por variação', () => {
+    expect(seedData.otilc.stock).toBe(1);
+    expect(seedData.demo.stock).toBe(20);
   });
 });

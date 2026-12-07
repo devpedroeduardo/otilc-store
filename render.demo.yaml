@@ -1,0 +1,52 @@
+# Blueprint do Render da Loja Demo (spec-042). No painel: New > Blueprint, este repositório e
+# Blueprint Path = render.demo.yaml. O render.yaml da OTILC fica como está.
+# Referência: https://render.com/docs/blueprint-spec
+# Nenhum valor secreto aqui. As variáveis com `sync: false` o Pedro preenche no painel; o Render só
+# pede esses valores na criação do Blueprint (depois, mudanças são feitas direto no painel).
+# Nada aponta para a OTILC: banco, URL da loja e credenciais são só da demo.
+services:
+  - type: web
+    name: loja-demo-api
+    runtime: docker
+    plan: free
+    region: virginia
+    branch: main
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    numInstances: 1
+    healthCheckPath: /api/health
+    # Deploy automático no merge da main, só depois do CI verde.
+    autoDeployTrigger: checksPass
+    # O plano free não tem Pre-Deploy Command (https://render.com/docs/deploys#pre-deploy-command).
+    # Como a própria doc do Render sugere para o free (https://render.com/docs/docker), a migração
+    # roda no início do contêiner, antes da API, em todo start: deploy, restart e ao acordar do
+    # sono do free. Ela é idempotente: sem migração nova, não faz nada. Se falhar, a API não sobe.
+    # Num deploy, o health check mantém a versão anterior no ar; num restart não há versão anterior
+    # servindo, e a demo fica fora até a migração passar. O `exec` troca o shell pelo Node, que vira
+    # o PID 1 e recebe o SIGTERM do Render (desligamento gracioso do Nest).
+    dockerCommand: /bin/sh -c "node /repo/apps/api/dist/db/migrate.js && exec node /repo/apps/api/dist/main.js"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Fixo: a demo nunca sobe com outra marca. Sem esta variável a API não sobe em produção.
+      - key: STORE_BRAND
+        value: demo
+      # Nada sai por e-mail na demo: a mensagem fica só no log do Render.
+      - key: EMAIL_PROVIDER
+        value: log
+      # Session pooler do projeto Supabase exclusivo da demo (nunca o banco da OTILC).
+      - key: DATABASE_URL
+        sync: false
+      # Certificado raiz público do Supabase (PEM), para o SSL com verificação.
+      - key: DATABASE_CA_CERT
+        sync: false
+      # URL da loja da demo na Vercel: só a origem, com https e sem barra no fim.
+      - key: WEB_ORIGIN
+        sync: false
+      # Mercado Pago em sandbox: APP_USR- de um usuário vendedor de teste (a API de Orders recusa
+      # TEST-). O sandbox não entrega webhook: o pedido fica pendente até expirar.
+      - key: MP_ACCESS_TOKEN
+        sync: false
+      - key: MP_WEBHOOK_SECRET
+        sync: false
+      # Sem SENTRY_DSN: o Sentry fica desligado na demo.

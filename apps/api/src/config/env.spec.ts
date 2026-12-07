@@ -12,6 +12,7 @@ const CA_PEM = `-----BEGIN CERTIFICATE-----\n${randomBytes(48).toString('base64'
 const prod = {
   DATABASE_URL,
   NODE_ENV: 'production',
+  STORE_BRAND: 'otilc',
   ...pix,
   WEB_ORIGIN: 'https://loja.example.test',
   DATABASE_CA_CERT: CA_PEM,
@@ -19,12 +20,31 @@ const prod = {
 
 describe('loadEnv', () => {
   describe('marca da loja (spec-038)', () => {
-    it('sem STORE_BRAND (ou vazia), carrega a OTILC', () => {
-      for (const source of [{ DATABASE_URL }, { DATABASE_URL, STORE_BRAND: '' }]) {
+    it('fora de produção, sem STORE_BRAND (ou vazia), carrega a OTILC', () => {
+      for (const source of [
+        { DATABASE_URL },
+        { DATABASE_URL, STORE_BRAND: '' },
+        { DATABASE_URL, NODE_ENV: 'test' },
+      ]) {
         const env = loadEnv(source);
         expect(env.STORE_BRAND).toBe('otilc');
         expect(brandConfig(env).name).toBe('OTILC');
       }
+    });
+
+    it('em produção, não sobe sem STORE_BRAND (ausente ou vazia), em vez de cair na OTILC', () => {
+      for (const STORE_BRAND of [undefined, '']) {
+        expect(() => loadEnv({ ...prod, STORE_BRAND })).toThrow(
+          'Configuração inválida: STORE_BRAND: Obrigatória em produção: defina otilc ou demo.',
+        );
+      }
+    });
+
+    it('em produção, carrega a marca declarada', () => {
+      expect(loadEnv(prod).STORE_BRAND).toBe('otilc');
+      const env = loadEnv({ ...prod, STORE_BRAND: 'demo' });
+      expect(env.STORE_BRAND).toBe('demo');
+      expect(brandConfig(env).name).toBe('Loja Demo');
     });
 
     it('STORE_BRAND=demo carrega a Loja Demo', () => {

@@ -23,11 +23,13 @@ interface SeedData {
   products: DropProduct[];
   /** Prefixo do SKU. O SKU sai no catálogo, então a demo não pode herdar o da OTILC. */
   skuPrefix: string;
+  /** Estoque de cada variação: 1 no Drop 00 (peça única); 20 na demo, para vários testarem juntos. */
+  stock: number;
 }
 
 /** Catálogo de cada marca (spec-038): o Drop 00 na OTILC e produtos fictícios na Loja Demo. */
 export const seedData: Record<BrandSlug, SeedData> = {
-  otilc: { ...drop, products: drop.products as DropProduct[], skuPrefix: 'OTILC-D00-' },
+  otilc: { ...drop, products: drop.products as DropProduct[], skuPrefix: 'OTILC-D00-', stock: 1 },
   demo: { ...demo, products: demo.products as DropProduct[], skuPrefix: 'DEMO-' },
 };
 
@@ -40,19 +42,76 @@ const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1', 'db']);
  * Função pura (só recebe a URL) para poder ser testada sem banco.
  */
 export function assertLocalDatabaseUrl(url: string): void {
-  let hostname: string;
-  try {
-    hostname = new URL(url).hostname;
-  } catch {
-    throw new Error('DATABASE_URL inválida: não foi possível identificar o host do banco.');
-  }
-
-  if (!LOCAL_DB_HOSTS.has(hostname)) {
+  const { host } = databaseTarget(url);
+  if (!LOCAL_DB_HOSTS.has(host)) {
     throw new Error(
-      `Seed bloqueada: o host "${hostname || '(vazio)'}" do banco não é local. ` +
+      `Seed bloqueada: o host "${host || '(vazio)'}" do banco não é local. ` +
         `Permitidos: ${[...LOCAL_DB_HOSTS].join(', ')}.`,
     );
   }
+}
+
+/** Parâmetros da query que o `pg` usa no lugar do host e do usuário escritos na URL. */
+const CONNECTION_OVERRIDES = ['host', 'hostaddr', 'user'];
+
+/**
+ * Usuário e host em que o `pg` vai conectar. O guard compara com o que está escrito na URL, então
+ * recusa o que faria o `pg` ir para outro lugar: host ou usuário na query (`?host=`), mais de um
+ * host e host codificado com `%` (o `pg` decodifica, a comparação não).
+ */
+function databaseTarget(url: string): { user: string; host: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('DATABASE_URL inválida: não foi possível identificar o host do banco.');
+  }
+  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+    throw new Error('DATABASE_URL inválida: use postgres:// ou postgresql://.');
+  }
+  for (const key of CONNECTION_OVERRIDES) {
+    if (parsed.searchParams.has(key)) {
+      throw new Error(
+        `Seed bloqueada: a DATABASE_URL traz "${key}" na query, que troca o destino.`,
+      );
+    }
+  }
+  if (/[,%]/.test(parsed.hostname)) {
+    throw new Error('Seed bloqueada: a DATABASE_URL tem mais de um host ou host codificado.');
+  }
+  return { user: decodeURIComponent(parsed.username), host: parsed.hostname };
+}
+
+/**
+ * Decide se a seed pode rodar e com qual marca (spec-042). No banco local vale a regra da API:
+ * sem STORE_BRAND, a OTILC. Banco remoto só para a Loja Demo publicada, com três condições:
+ * SEED_REMOTE_TARGET igual a `<usuário>@<host>` da DATABASE_URL (no pooler do Supabase o host é
+ * da região e o usuário `postgres.<ref>` é que aponta o projeto), STORE_BRAND=demo escrito e
+ * DATABASE_CA_CERT para o SSL verificado. A seed da OTILC nunca roda fora da máquina local.
+ */
+export function seedTarget(
+  url: string,
+  env: { STORE_BRAND?: string; SEED_REMOTE_TARGET?: string; DATABASE_CA_CERT?: string },
+): BrandSlug {
+  const { user, host } = databaseTarget(url);
+  if (LOCAL_DB_HOSTS.has(host)) return resolveBrand(env.STORE_BRAND || undefined).slug;
+  if (!user || env.SEED_REMOTE_TARGET !== `${user}@${host}`) {
+    throw new Error(
+      `Seed bloqueada: o host "${host || '(vazio)'}" do banco não é local. ` +
+        `Permitidos: ${[...LOCAL_DB_HOSTS].join(', ')}. ` +
+        'Banco remoto só na Loja Demo, com SEED_REMOTE_TARGET igual a <usuário>@<host> da DATABASE_URL.',
+    );
+  }
+  if (env.STORE_BRAND !== 'demo') {
+    throw new Error(
+      'Seed bloqueada: em banco remoto, só a Loja Demo (STORE_BRAND=demo). ' +
+        'A seed da OTILC nunca roda fora da máquina local.',
+    );
+  }
+  if (!env.DATABASE_CA_CERT) {
+    throw new Error('Seed bloqueada: em banco remoto, defina DATABASE_CA_CERT (SSL verificado).');
+  }
+  return 'demo';
 }
 
 /** Transforma "Camiseta “dnwr”" em "camiseta-dnwr". */
@@ -67,8 +126,8 @@ export function slugify(text: string): string {
 
 /**
  * Popula o banco com o catálogo da marca: o Drop 00 da pré-venda (otilc-landing) na OTILC ou os
- * produtos fictícios da Loja Demo. Cada peça tem uma unidade só, então vira uma variação com
- * estoque 1.
+ * produtos fictícios da Loja Demo. Cada produto vira uma variação: com estoque 1 na OTILC (cada
+ * peça tem uma unidade só) e 20 na demo.
  */
 export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<void> {
   const data = seedData[brand];
@@ -108,7 +167,7 @@ export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<vo
         productId: product.id,
         sku: `${data.skuPrefix}${p.no}`,
         size: p.size ?? 'Único',
-        stock: 1,
+        stock: data.stock,
       });
 
       await tx.insert(productImages).values({
@@ -124,9 +183,7 @@ export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<vo
 if (require.main === module) {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Defina DATABASE_URL.');
-  assertLocalDatabaseUrl(url);
-  // Mesma regra da API: vazio vale OTILC, valor desconhecido para aqui.
-  const brand = resolveBrand(process.env.STORE_BRAND || undefined).slug;
+  const brand = seedTarget(url, process.env);
   const { db, pool } = createDatabase(url);
   seed(db, brand)
     .then(() =>
