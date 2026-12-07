@@ -21,10 +21,11 @@ const envSchema = z
         .refine((pem) => pem.includes('-----BEGIN CERTIFICATE-----'), 'Precisa ser um PEM.')
         .optional(),
     ),
-    // Marca da loja (spec-038). Sem valor, a OTILC; valor desconhecido derruba o boot.
+    // Marca da loja (spec-038). Valor desconhecido derruba o boot. Sem valor, a OTILC fora de
+    // produção; em produção a API não sobe sem a marca (spec-042, ver o superRefine).
     STORE_BRAND: z.preprocess(
       blankAsMissing,
-      z.enum(BRAND_SLUGS, { message: 'Use otilc ou demo.' }).default('otilc'),
+      z.enum(BRAND_SLUGS, { message: 'Use otilc ou demo.' }).optional(),
     ),
     WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
     ORDER_HOLD_MINUTES: z.coerce
@@ -86,6 +87,12 @@ const envSchema = z
       }
     }
     if (env.NODE_ENV !== 'production') return;
+    if (!env.STORE_BRAND)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STORE_BRAND'],
+        message: 'Obrigatória em produção: defina otilc ou demo.',
+      });
     for (const key of PIX_KEYS) {
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'Obrigatória em produção.' });
@@ -104,7 +111,9 @@ const envSchema = z
         path: ['WEB_ORIGIN'],
         message: 'Obrigatória em produção: só a origem da loja, com https e sem barra no fim.',
       });
-  });
+  })
+  // Depois da checagem de produção: só fora dela a marca ausente vira a OTILC.
+  .transform((env) => ({ ...env, STORE_BRAND: env.STORE_BRAND ?? 'otilc' }));
 
 function isHttpsOrigin(value: string): boolean {
   const url = new URL(value);
