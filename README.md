@@ -115,11 +115,11 @@ O `up` cria as tabelas e não mexe nos dados, mesmo repetido, então a loja come
 
 ### Loja Demo
 
-`STORE_BRAND` escolhe a marca da API e do seed: `otilc` (padrão) ou `demo`, uma loja fictícia com 10 produtos genéricos. Com outro valor, nem a API nem o seed sobem.
+`STORE_BRAND` escolhe a marca da API e do seed: `otilc` (padrão em dev e nos testes) ou `demo`, uma loja fictícia com 10 produtos genéricos. Com outro valor, nem a API nem o seed sobem.
 
 ```bash
 STORE_BRAND=demo npm run db:seed                  # troca o catálogo pelo da Loja Demo
-STORE_BRAND=demo docker compose up --build        # API em contêiner com a marca demo
+STORE_BRAND=demo docker compose up --build        # API e loja em contêiner com a marca demo
 STORE_BRAND=demo docker compose run --rm seed     # seed da demo no banco do compose
 ```
 
@@ -132,7 +132,7 @@ STORE_BRAND=demo npm run dev -w @otilc/web
 STORE_BRAND=demo npm run build -w @otilc/web   # um build por marca
 ```
 
-A marca entra no build, então cada marca tem o seu. Use o mesmo valor na API e na loja. O `docker compose` repassa `STORE_BRAND` à loja no build e no runtime, então `STORE_BRAND=demo docker compose up --build` sobe a Loja Demo inteira. Em produção a marca precisa estar definida: sem `STORE_BRAND`, a API não sobe e o build da loja falha. As imagens ficam em `apps/web/public/brands/<marca>/`, e as peças da demo em `apps/web/public/products/demo/`. O E2E da demo roda com `STORE_BRAND=demo npm run test:e2e:web` e confere as telas da loja e do painel contra menções à OTILC.
+A marca entra no build, então cada marca tem o seu. Use o mesmo valor na API e na loja. O `docker compose` repassa `STORE_BRAND` à loja no build e no runtime, então `STORE_BRAND=demo docker compose up --build` sobe a Loja Demo inteira. Todo `next build`, inclusive o local, e a API em produção exigem `STORE_BRAND`: sem ela, o build da loja falha e a API não sobe. As imagens ficam em `apps/web/public/brands/<marca>/`, e as peças da demo em `apps/web/public/products/demo/`. O E2E da demo roda com `STORE_BRAND=demo npm run test:e2e:web` e confere as telas da loja e do painel contra menções à OTILC.
 
 Nesse modo o Pix fica desligado, como no `npm run dev` sem credenciais. Não rode junto com `npm run dev`, porque os dois usam as mesmas portas.
 
