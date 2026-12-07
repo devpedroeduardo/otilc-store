@@ -1,11 +1,28 @@
 import { resolveBrand, type Brand, type BrandSlug } from '@otilc/shared';
 
 /**
- * Marca ativa da loja (spec-039). Lida no servidor a partir de `STORE_BRAND`; sem valor, `otilc`.
+ * Marca obrigatória em produção (spec-042). No build da Vercel (`VERCEL=1`) e em qualquer build
+ * ou servidor com `NODE_ENV=production`, sem `STORE_BRAND` a loja para em vez de sair com a
+ * cara da OTILC. `next dev` e os testes seguem sem a variável. O `next.config.ts` chama esta
+ * função para o `next build` falhar logo no início, com a mensagem abaixo.
+ */
+export function assertBrandConfigured(env: Record<string, string | undefined>): void {
+  if (env.STORE_BRAND) return;
+  if (env.VERCEL !== '1' && env.NODE_ENV !== 'production') return;
+  throw new Error(
+    'STORE_BRAND ausente no build de produção da loja. Defina otilc ou demo ' +
+      '(na Vercel, em Environment Variables, valendo para o build e o runtime).',
+  );
+}
+
+/**
+ * Marca ativa da loja (spec-039). Lida no servidor a partir de `STORE_BRAND`; sem valor, `otilc`
+ * só fora de produção (ver `assertBrandConfigured`).
  * Só Server Components e módulos de servidor importam este arquivo: componente cliente recebe
  * por props apenas o que exibe, para o JS servido numa marca não carregar o pacote da outra.
  */
 export function getBrand(): Brand {
+  assertBrandConfigured(process.env);
   return resolveBrand(process.env.STORE_BRAND || undefined);
 }
 
