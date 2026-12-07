@@ -2,6 +2,8 @@
 
 API no Render, loja na Vercel, banco no Supabase (us-east-1). Este documento é o passo a passo do Pedro: tudo o que mexe em painel, conta ou segredo é feito por você, na ordem abaixo. Os agentes só escrevem arquivos de configuração e docs.
 
+As seções 1 a 9 são da loja da OTILC. A Loja Demo, com banco, serviços e variáveis próprios, está na seção 10.
+
 > **Nunca cole segredo, URL de conexão ou token neste documento, em commit, em issue ou em chat.** Valores reais só vão direto nos painéis. Os exemplos abaixo são fictícios.
 
 ## O que vai para onde
@@ -68,6 +70,8 @@ Você vai colar estes dois valores no painel do Render (passo 4). Não os salve 
    | `MP_ACCESS_TOKEN`   | Access token de **teste** do Mercado Pago                                                                        |
    | `MP_WEBHOOK_SECRET` | Assinatura secreta do webhook de teste do Mercado Pago                                                           |
 
+   Adicione também, em **Environment**, `STORE_BRAND` = `otilc`. Ela é obrigatória e **não** está no `render.yaml`, então o Render não a pede na criação do Blueprint. Sem ela a API não sobe em produção: se o primeiro deploy já tiver rodado sem a variável, salve-a e faça o deploy de novo.
+
    `NODE_ENV=production` já vem no `render.yaml`. `PORT`, `ORDER_HOLD_MINUTES` e `PAYMENT_RECONCILIATION_INTERVAL_MS` ficam no padrão. A URL do webhook do Mercado Pago não é variável: ela é configurada no painel do Mercado Pago (passo 6, item 2).
 
 4. Acompanhe o primeiro deploy em **Events/Logs**:
@@ -86,6 +90,7 @@ Você vai colar estes dois valores no painel do Render (passo 4). Não os salve 
    - **Functions Region**: `iad1` (Washington, D.C.), em Settings → Functions.
    - **Previews desligados**: em Settings → Git, desative os deploys de branches/PRs (previews). Um preview apontaria para a API de produção e criaria pedidos reais.
 3. **Environment Variables** (ambiente Production):
+   - `STORE_BRAND` = `otilc`, disponível no build e no runtime. É obrigatória: sem ela o `next build` falha.
    - `API_URL` = URL pública do Render (passo 4), sem barra no final.
    - `NEXT_PUBLIC_API_URL` = a mesma URL do Render.
    - **Não** crie `NEXT_PUBLIC_ADMIN_MOCK`. Se existir ligada, o build de produção falha de propósito.
@@ -103,7 +108,7 @@ O timer de conciliação de Pix roda dentro da API (a cada 5 minutos por padrão
 
 Depois do primeiro deploy (e do passo 6, para conseguir entrar no painel), crie o primeiro usuário do painel com o script que já existe (ADR 0002). Ele roda no seu computador, na raiz do repositório, e fala direto com o banco do Supabase:
 
-1. Num terminal interativo, exporte as variáveis na sessão do shell, **sem criar arquivo `.env` e sem colar valores em nenhum lugar versionado**. O script carrega a configuração de produção inteira, então precisa de todas estas, com os mesmos valores do painel do Render: `NODE_ENV=production`, `DATABASE_URL` (session pooler), `DATABASE_CA_CERT`, `WEB_ORIGIN`, `MP_ACCESS_TOKEN` e `MP_WEBHOOK_SECRET`. Os valores de uma linha (`DATABASE_URL`, `WEB_ORIGIN`, as `MP_*`) você digita sem eco, por exemplo `read -rs DATABASE_URL && export DATABASE_URL`. O `DATABASE_CA_CERT` é PEM de várias linhas, e o `read` lê só uma: use o `.crt` baixado no passo 3, que preserva as quebras de linha, com `export DATABASE_CA_CERT="$(cat CAMINHO/DO/ARQUIVO.crt)"`. No histórico do shell fica só o caminho, não o certificado. Depois apague o arquivo `.crt` baixado.
+1. Num terminal interativo, exporte as variáveis na sessão do shell, **sem criar arquivo `.env` e sem colar valores em nenhum lugar versionado**. O script carrega a configuração de produção inteira, então precisa de todas estas, com os mesmos valores do painel do Render: `NODE_ENV=production`, `STORE_BRAND=otilc`, `DATABASE_URL` (session pooler), `DATABASE_CA_CERT`, `WEB_ORIGIN`, `MP_ACCESS_TOKEN` e `MP_WEBHOOK_SECRET`. Os valores de uma linha (`DATABASE_URL`, `WEB_ORIGIN`, as `MP_*`) você digita sem eco, por exemplo `read -rs DATABASE_URL && export DATABASE_URL`. O `DATABASE_CA_CERT` é PEM de várias linhas, e o `read` lê só uma: use o `.crt` baixado no passo 3, que preserva as quebras de linha, com `export DATABASE_CA_CERT="$(cat CAMINHO/DO/ARQUIVO.crt)"`. No histórico do shell fica só o caminho, não o certificado. Depois apague o arquivo `.crt` baixado.
 2. Rode `npm run admin:create -w @otilc/api`. O script pergunta os dados pelo terminal e pede a senha sem eco; não aceita argumentos.
 3. Feche o terminal (ou rode `unset` nas variáveis) e entre em `<URL da Vercel>/admin/login` para conferir.
 
@@ -124,6 +129,8 @@ O script só faz `GET`: não cria pedido, não faz login, não envia segredo. El
 | Sintoma                                 | O que olhar                                                                                                                     |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `/api/health` com 503 ou sem resposta   | Render → Logs. Banco inalcançável: confira `DATABASE_URL` (session pooler, senha) e `DATABASE_CA_CERT` (PEM completo).          |
+| API não sobe, log pede `STORE_BRAND`    | Adicione `STORE_BRAND=otilc` no Environment do serviço e faça o deploy de novo.                                                 |
+| Build da Vercel pede `STORE_BRAND`      | Crie `STORE_BRAND=otilc` em Environment Variables e faça redeploy.                                                              |
 | API não sobe, log pede `WEB_ORIGIN`/CA  | Variável ausente ou fora do formato (`WEB_ORIGIN` precisa de https).                                                            |
 | Pre-Deploy falhou                       | Render → Events → log do Pre-Deploy. O deploy é cancelado e a versão anterior segue no ar. Não rode SQL à mão: chame a Bússola. |
 | Lista de produtos vazia                 | O banco de produção pode não ter dados ainda; cadastre pelo painel admin e rode de novo.                                        |
@@ -189,3 +196,106 @@ O Sentry só liga quando o DSN existe. Sem ele, a loja e a API não abrem conex�
 5. Para conferir, provoque um erro de teste e veja o evento no Sentry. Ele não deve trazer cookie, cabeçalho, corpo, e-mail nem telefone. Os erros do servidor trazem a tag `correlation_id`; os do navegador vêm sem ela.
 
 O DSN nunca vai para o repositório, para o `.env.example`, para issue ou chat. Os stack traces da loja ficam minificados por enquanto, porque o envio de source maps pede um token no build e ficou fora desta etapa.
+
+## 10. Loja Demo
+
+A Loja Demo (`STORE_BRAND=demo`) é a mesma aplicação com marca e catálogo fictícios, num link público. Ela tem Supabase, serviço no Render e projeto na Vercel próprios. **Nada dela aponta para a OTILC**: nem banco, nem credencial, nem URL. Nenhum nome de serviço, projeto ou subdomínio leva "otilc". Custo zero: Render free, Vercel Hobby e Supabase free, com as URLs padrão (`*.onrender.com` e `*.vercel.app`).
+
+O Hobby da Vercel é para uso pessoal e não comercial. Um portfólio costuma caber nisso, mas se a demo passar a ter uso comercial, reveja o plano.
+
+### 10.1 Variáveis
+
+| Nome                     | Onde                                | Valor                                    |
+| ------------------------ | ----------------------------------- | ---------------------------------------- |
+| `NODE_ENV`               | Render (`loja-demo-api`)            | `production`, fixo no `render.demo.yaml` |
+| `STORE_BRAND`            | Render (`loja-demo-api`)            | `demo`, fixo no `render.demo.yaml`       |
+| `EMAIL_PROVIDER`         | Render (`loja-demo-api`)            | `log`, fixo no `render.demo.yaml`        |
+| `DATABASE_URL`           | Render (`loja-demo-api`)            | segredo do Pedro                         |
+| `DATABASE_CA_CERT`       | Render (`loja-demo-api`)            | segredo do Pedro                         |
+| `WEB_ORIGIN`             | Render (`loja-demo-api`)            | segredo do Pedro                         |
+| `MP_ACCESS_TOKEN`        | Render (`loja-demo-api`)            | segredo do Pedro                         |
+| `MP_WEBHOOK_SECRET`      | Render (`loja-demo-api`)            | segredo do Pedro                         |
+| `SENTRY_DSN`             | Render (`loja-demo-api`)            | não criar                                |
+| `STORE_BRAND`            | Vercel (loja demo), build e runtime | `demo`                                   |
+| `API_URL`                | Vercel (loja demo)                  | URL do `loja-demo-api`, sem barra final  |
+| `NEXT_PUBLIC_API_URL`    | Vercel (loja demo)                  | a mesma URL                              |
+| `NEXT_PUBLIC_SENTRY_DSN` | Vercel (loja demo)                  | não criar                                |
+| `NEXT_PUBLIC_ADMIN_MOCK` | Vercel (loja demo)                  | não criar                                |
+
+Na demo, o Sentry fica desligado e nenhum e-mail sai: com `EMAIL_PROVIDER=log`, a mensagem fica só no log do Render.
+
+### 10.2 Banco: projeto Supabase exclusivo
+
+1. Crie um projeto novo no Supabase só para a demo (a segunda vaga do plano grátis). **Nunca use o banco da OTILC**: o seed apaga pedidos e produtos.
+2. Pegue a connection string do **Session pooler** e o certificado raiz desse projeto, como na seção 3. Confira que o projeto aberto é o da demo.
+
+### 10.3 Mercado Pago em sandbox
+
+Em produção a API exige `MP_ACCESS_TOKEN` e `MP_WEBHOOK_SECRET`, e a demo roda como produção. Use só credenciais de teste.
+
+Da homologação de 2026-10-30:
+
+- A API de Orders recusa token `TEST-`. O `MP_ACCESS_TOKEN` é o `APP_USR-` de um **usuário vendedor de teste**.
+- O sandbox não entrega webhook.
+- Por isso o pedido da demo fica pendente até expirar. Ele não chega a `PAID`, e isso é o esperado.
+
+O `MP_WEBHOOK_SECRET` é a assinatura secreta do webhook da aplicação de teste.
+
+### 10.4 API no Render
+
+1. Render → **New** → **Blueprint** → repositório `otilc-store`, branch `main`, **Blueprint Path** = `render.demo.yaml`. O serviço proposto é o **`loja-demo-api`** (Docker, plano free, região Virginia, health check em `/api/health`). Se aparecer `otilc-api`, o caminho está errado: cancele.
+2. Preencha os cinco segredos da tabela. Em `WEB_ORIGIN`, use por ora `https://placeholder.example.com`.
+3. Acompanhe os logs. A migração roda sozinha a cada start, antes da API (`migrate && main` no `dockerCommand`), porque o plano free não tem Pre-Deploy Command ([deploys](https://render.com/docs/deploys#pre-deploy-command), [Docker](https://render.com/docs/docker)). Não há passo manual de migração no deploy normal. Se a migração falhar, a API não sobe.
+4. Anote a URL do serviço e confira `<URL da API demo>/api/health`.
+
+A seção 2 não se aplica aqui: o banco é novo e a primeira subida aplica todas as migrações.
+
+### 10.5 Loja na Vercel
+
+1. Vercel → **Add New → Project** → mesmo repositório, num projeto **separado**, com nome sem "otilc".
+2. **Root Directory** `apps/web`, Production Branch `main`, Functions Region `iad1` e previews desligados, como na seção 5.
+3. Crie as variáveis da Vercel da tabela. `STORE_BRAND=demo` precisa valer no build e no runtime: as páginas pré-renderizadas guardam a marca do build. Sem a variável, o build falha.
+4. Faça o deploy e anote a URL da loja.
+5. Volte ao Render → `loja-demo-api` → **Environment** e troque `WEB_ORIGIN` pela URL da loja (https, sem barra final).
+
+### 10.6 Seed
+
+> **Atenção: o seed faz `TRUNCATE`.** Ele apaga pedidos, itens, produtos, variações, imagens, categorias e o que depende dessas tabelas no banco apontado, e recria o catálogo da demo. Confira duas vezes que a `DATABASE_URL` é a do projeto da demo.
+
+Rode no seu computador, na raiz do repositório, depois do primeiro deploy (as tabelas precisam existir):
+
+```bash
+npm install
+npm run build -w @otilc/shared
+read -rs DATABASE_URL && export DATABASE_URL            # session pooler da demo, digitado sem eco
+export DATABASE_CA_CERT="$(cat CAMINHO/DO/ARQUIVO.crt)" # certificado do projeto da demo
+STORE_BRAND=demo SEED_REMOTE_HOST=<host do pooler> npm run db:seed -w @otilc/api
+```
+
+`<host do pooler>` é só o host que está na `DATABASE_URL`, sem usuário, senha nem porta. Em banco remoto, o seed só roda quando `SEED_REMOTE_HOST` é igual a esse host e `STORE_BRAND=demo` está escrito no comando. O seed remoto da OTILC é bloqueado.
+
+A saída esperada começa com `Seed concluído (demo)`. Cada variação entra com estoque 20, para várias pessoas testarem ao mesmo tempo.
+
+**Resetar a demo:** rode o mesmo comando de novo. Os pedidos de teste somem e o estoque volta a 20.
+
+### 10.7 Admin
+
+Só o Pedro cria o admin, e nenhuma credencial é publicada. No mesmo terminal do seed, com a `DATABASE_URL` e o `DATABASE_CA_CERT` da demo ainda exportados (e sem `NODE_ENV=production` na sessão):
+
+```bash
+npm run admin:create -w @otilc/api
+```
+
+Depois feche o terminal (ou rode `unset DATABASE_URL DATABASE_CA_CERT`), apague o `.crt` baixado e entre em `<URL da loja demo>/admin/login`.
+
+### 10.8 Monitor de uptime
+
+No UptimeRobot (seção 9), crie um monitor HTTP(s) para `<URL da API demo>/api/health` a cada 5 minutos. Além de avisar quando a API cai, ele impede o Render free de dormir e o Supabase free de pausar. A loja na Vercel não precisa de monitor.
+
+### 10.9 Smoke em modo demo
+
+```bash
+BRAND=demo scripts/smoke.sh <URL_DA_API_DEMO> <URL_DA_LOJA_DEMO>
+```
+
+Além das checagens da seção 7, o script falha se "OTILC" (em qualquer caixa) ou "Veja além" aparecer no corpo, no `<title>` ou nos headers de alguma resposta. Rode depois do primeiro deploy e do seed.
