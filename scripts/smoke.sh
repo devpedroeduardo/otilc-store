@@ -43,11 +43,12 @@ assert_no_otilc() {
   done
 }
 
-# get <rótulo> <url>: guarda corpo em $tmp e headers em $headers e exige HTTP 200.
+# get <rótulo> <url> [segundos]: guarda corpo em $tmp e headers em $headers e exige HTTP 200.
 get() {
   label="$1"
   url="$2"
-  status="$(curl -sS -D "$headers" -o "$tmp" -w '%{http_code}' --connect-timeout 10 --max-time 30 "$url" || true)"
+  max_time="${3:-30}"
+  status="$(curl -sS -D "$headers" -o "$tmp" -w '%{http_code}' --connect-timeout 10 --max-time "$max_time" "$url" || true)"
   if [ "$status" != "200" ]; then
     echo "FALHOU  $label ($url): HTTP ${status:-000}" >&2
     exit 1
@@ -61,7 +62,8 @@ get() {
   fi
 }
 
-get "API /api/health" "$api/api/health"
+# O primeiro acesso pode acordar o Render free (cerca de 1 min): mais tempo só para ele.
+get "API /api/health" "$api/api/health" 120
 
 get "API lista pública de produtos" "$api/api/products"
 slug="$(grep -o '"slug":"[^"]*"' "$tmp" | head -n 1 | cut -d '"' -f 4)"
