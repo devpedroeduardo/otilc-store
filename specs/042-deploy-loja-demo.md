@@ -42,6 +42,7 @@ Decisões fechadas no grilling (nota "Grilling deploy da demo", fichário "Fluxo
 - `docs/deploy.md`
 - `docs/agents/scorecard.md` (linhas 040 e 041, commit separado)
 - `README.md` (só o Roadmap: candidata "pagamento simulado na demo")
+- `README.md:135`, o parágrafo da marca no `docker compose` (aprovado pela Bússola em 2026-12-07: o texto antigo dizia que o Dockerfile da loja não recebia `STORE_BRAND`)
 
 ## Fora do escopo
 
