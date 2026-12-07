@@ -42,40 +42,64 @@ const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1', 'db']);
  * Função pura (só recebe a URL) para poder ser testada sem banco.
  */
 export function assertLocalDatabaseUrl(url: string): void {
-  const hostname = databaseHost(url);
-  if (!LOCAL_DB_HOSTS.has(hostname)) {
+  const { host } = databaseTarget(url);
+  if (!LOCAL_DB_HOSTS.has(host)) {
     throw new Error(
-      `Seed bloqueada: o host "${hostname || '(vazio)'}" do banco não é local. ` +
+      `Seed bloqueada: o host "${host || '(vazio)'}" do banco não é local. ` +
         `Permitidos: ${[...LOCAL_DB_HOSTS].join(', ')}.`,
     );
   }
 }
 
-function databaseHost(url: string): string {
+/** Parâmetros da query que o `pg` usa no lugar do host e do usuário escritos na URL. */
+const CONNECTION_OVERRIDES = ['host', 'hostaddr', 'user'];
+
+/**
+ * Usuário e host em que o `pg` vai conectar. O guard compara com o que está escrito na URL, então
+ * recusa o que faria o `pg` ir para outro lugar: host ou usuário na query (`?host=`), mais de um
+ * host e host codificado com `%` (o `pg` decodifica, a comparação não).
+ */
+function databaseTarget(url: string): { user: string; host: string } {
+  let parsed: URL;
   try {
-    return new URL(url).hostname;
+    parsed = new URL(url);
   } catch {
     throw new Error('DATABASE_URL inválida: não foi possível identificar o host do banco.');
   }
+  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+    throw new Error('DATABASE_URL inválida: use postgres:// ou postgresql://.');
+  }
+  for (const key of CONNECTION_OVERRIDES) {
+    if (parsed.searchParams.has(key)) {
+      throw new Error(
+        `Seed bloqueada: a DATABASE_URL traz "${key}" na query, que troca o destino.`,
+      );
+    }
+  }
+  if (/[,%]/.test(parsed.hostname)) {
+    throw new Error('Seed bloqueada: a DATABASE_URL tem mais de um host ou host codificado.');
+  }
+  return { user: decodeURIComponent(parsed.username), host: parsed.hostname };
 }
 
 /**
  * Decide se a seed pode rodar e com qual marca (spec-042). No banco local vale a regra da API:
- * sem STORE_BRAND, a OTILC. Banco remoto só para a Loja Demo publicada: SEED_REMOTE_HOST tem que
- * repetir o host da DATABASE_URL e STORE_BRAND tem que ser `demo`, escrito. A seed da OTILC
- * nunca roda fora da máquina local, nem quando falta a marca.
+ * sem STORE_BRAND, a OTILC. Banco remoto só para a Loja Demo publicada, com três condições:
+ * SEED_REMOTE_TARGET igual a `<usuário>@<host>` da DATABASE_URL (no pooler do Supabase o host é
+ * da região e o usuário `postgres.<ref>` é que aponta o projeto), STORE_BRAND=demo escrito e
+ * DATABASE_CA_CERT para o SSL verificado. A seed da OTILC nunca roda fora da máquina local.
  */
 export function seedTarget(
   url: string,
-  env: { STORE_BRAND?: string; SEED_REMOTE_HOST?: string },
+  env: { STORE_BRAND?: string; SEED_REMOTE_TARGET?: string; DATABASE_CA_CERT?: string },
 ): BrandSlug {
-  const hostname = databaseHost(url);
-  if (LOCAL_DB_HOSTS.has(hostname)) return resolveBrand(env.STORE_BRAND || undefined).slug;
-  if (!env.SEED_REMOTE_HOST || env.SEED_REMOTE_HOST !== hostname) {
+  const { user, host } = databaseTarget(url);
+  if (LOCAL_DB_HOSTS.has(host)) return resolveBrand(env.STORE_BRAND || undefined).slug;
+  if (!user || env.SEED_REMOTE_TARGET !== `${user}@${host}`) {
     throw new Error(
-      `Seed bloqueada: o host "${hostname || '(vazio)'}" do banco não é local. ` +
+      `Seed bloqueada: o host "${host || '(vazio)'}" do banco não é local. ` +
         `Permitidos: ${[...LOCAL_DB_HOSTS].join(', ')}. ` +
-        'Banco remoto só na Loja Demo, com SEED_REMOTE_HOST igual a esse host.',
+        'Banco remoto só na Loja Demo, com SEED_REMOTE_TARGET igual a <usuário>@<host> da DATABASE_URL.',
     );
   }
   if (env.STORE_BRAND !== 'demo') {
@@ -83,6 +107,9 @@ export function seedTarget(
       'Seed bloqueada: em banco remoto, só a Loja Demo (STORE_BRAND=demo). ' +
         'A seed da OTILC nunca roda fora da máquina local.',
     );
+  }
+  if (!env.DATABASE_CA_CERT) {
+    throw new Error('Seed bloqueada: em banco remoto, defina DATABASE_CA_CERT (SSL verificado).');
   }
   return 'demo';
 }
