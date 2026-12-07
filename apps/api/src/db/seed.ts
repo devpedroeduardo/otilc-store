@@ -23,11 +23,13 @@ interface SeedData {
   products: DropProduct[];
   /** Prefixo do SKU. O SKU sai no catálogo, então a demo não pode herdar o da OTILC. */
   skuPrefix: string;
+  /** Estoque de cada variação: 1 no Drop 00 (peça única); 20 na demo, para vários testarem juntos. */
+  stock: number;
 }
 
 /** Catálogo de cada marca (spec-038): o Drop 00 na OTILC e produtos fictícios na Loja Demo. */
 export const seedData: Record<BrandSlug, SeedData> = {
-  otilc: { ...drop, products: drop.products as DropProduct[], skuPrefix: 'OTILC-D00-' },
+  otilc: { ...drop, products: drop.products as DropProduct[], skuPrefix: 'OTILC-D00-', stock: 1 },
   demo: { ...demo, products: demo.products as DropProduct[], skuPrefix: 'DEMO-' },
 };
 
@@ -40,19 +42,49 @@ const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1', 'db']);
  * Função pura (só recebe a URL) para poder ser testada sem banco.
  */
 export function assertLocalDatabaseUrl(url: string): void {
-  let hostname: string;
-  try {
-    hostname = new URL(url).hostname;
-  } catch {
-    throw new Error('DATABASE_URL inválida: não foi possível identificar o host do banco.');
-  }
-
+  const hostname = databaseHost(url);
   if (!LOCAL_DB_HOSTS.has(hostname)) {
     throw new Error(
       `Seed bloqueada: o host "${hostname || '(vazio)'}" do banco não é local. ` +
         `Permitidos: ${[...LOCAL_DB_HOSTS].join(', ')}.`,
     );
   }
+}
+
+function databaseHost(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    throw new Error('DATABASE_URL inválida: não foi possível identificar o host do banco.');
+  }
+}
+
+/**
+ * Decide se a seed pode rodar e com qual marca (spec-042). No banco local vale a regra da API:
+ * sem STORE_BRAND, a OTILC. Banco remoto só para a Loja Demo publicada: SEED_REMOTE_HOST tem que
+ * repetir o host da DATABASE_URL e STORE_BRAND tem que ser `demo`, escrito. A seed da OTILC
+ * nunca roda fora da máquina local, nem quando falta a marca.
+ */
+export function seedTarget(
+  url: string,
+  env: { STORE_BRAND?: string; SEED_REMOTE_HOST?: string },
+): BrandSlug {
+  const hostname = databaseHost(url);
+  if (LOCAL_DB_HOSTS.has(hostname)) return resolveBrand(env.STORE_BRAND || undefined).slug;
+  if (!env.SEED_REMOTE_HOST || env.SEED_REMOTE_HOST !== hostname) {
+    throw new Error(
+      `Seed bloqueada: o host "${hostname || '(vazio)'}" do banco não é local. ` +
+        `Permitidos: ${[...LOCAL_DB_HOSTS].join(', ')}. ` +
+        'Banco remoto só na Loja Demo, com SEED_REMOTE_HOST igual a esse host.',
+    );
+  }
+  if (env.STORE_BRAND !== 'demo') {
+    throw new Error(
+      'Seed bloqueada: em banco remoto, só a Loja Demo (STORE_BRAND=demo). ' +
+        'A seed da OTILC nunca roda fora da máquina local.',
+    );
+  }
+  return 'demo';
 }
 
 /** Transforma "Camiseta “dnwr”" em "camiseta-dnwr". */
@@ -67,8 +99,8 @@ export function slugify(text: string): string {
 
 /**
  * Popula o banco com o catálogo da marca: o Drop 00 da pré-venda (otilc-landing) na OTILC ou os
- * produtos fictícios da Loja Demo. Cada peça tem uma unidade só, então vira uma variação com
- * estoque 1.
+ * produtos fictícios da Loja Demo. Cada produto vira uma variação: com estoque 1 na OTILC (cada
+ * peça tem uma unidade só) e 20 na demo.
  */
 export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<void> {
   const data = seedData[brand];
@@ -108,7 +140,7 @@ export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<vo
         productId: product.id,
         sku: `${data.skuPrefix}${p.no}`,
         size: p.size ?? 'Único',
-        stock: 1,
+        stock: data.stock,
       });
 
       await tx.insert(productImages).values({
@@ -124,9 +156,7 @@ export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<vo
 if (require.main === module) {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Defina DATABASE_URL.');
-  assertLocalDatabaseUrl(url);
-  // Mesma regra da API: vazio vale OTILC, valor desconhecido para aqui.
-  const brand = resolveBrand(process.env.STORE_BRAND || undefined).slug;
+  const brand = seedTarget(url, process.env);
   const { db, pool } = createDatabase(url);
   seed(db, brand)
     .then(() =>

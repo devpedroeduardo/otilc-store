@@ -35,6 +35,8 @@ Decisões fechadas no grilling (nota "Grilling deploy da demo", fichário "Fluxo
 - `render.demo.yaml` (novo)
 - `apps/api/src/db/seed-data/demo-00.json` (só o estoque)
 - `apps/api/src/db/seed.spec.ts` (se o estoque da demo estiver coberto ali)
+- `apps/api/src/db/seed.ts` e `apps/api/src/db/seed.spec.ts`: seed remoto só da Loja Demo, com `SEED_REMOTE_HOST` igual ao host da `DATABASE_URL` e `STORE_BRAND=demo` explícito (aprovado pela Bússola em 2026-12-07; o guard de banco local barrava o seed no Supabase da demo). O `seed.ts` também lê o estoque do JSON da marca.
+- `apps/api/test/store-brand.e2e-spec.ts`: integração do estoque do seed, 20 na demo e 1 na OTILC (aprovado pela Bússola em 2026-12-07)
 - `scripts/smoke.sh`
 - `apps/api/.env.example`, `apps/web/.env.example` (comentários sobre a marca obrigatória)
 - `docs/deploy.md`

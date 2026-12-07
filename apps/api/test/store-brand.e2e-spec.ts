@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { variants } from '../src/db/schema';
 import { seed, seedData } from '../src/db/seed';
 import { resetData, setupTestApp, teardownTestApp, type TestContext } from './setup';
 
@@ -59,5 +60,16 @@ describe('Loja Demo (spec-038, integração com Postgres)', () => {
       expect(JSON.stringify(detail.body)).not.toMatch(/OTILC/i);
       expect(detail.body.images[0].url).toMatch(/^\/products\/demo\/[a-z0-9-]+-800\.webp$/);
     }
+  });
+
+  it('estoque (spec-042): 20 por variação na demo; o seed da OTILC segue com 1', async () => {
+    const demoStock = await ctx.db.select({ stock: variants.stock }).from(variants);
+    expect(demoStock).toHaveLength(demoNames.length);
+    expect(demoStock.every((v) => v.stock === 20)).toBe(true);
+
+    await seed(ctx.db, 'otilc');
+    const otilcStock = await ctx.db.select({ stock: variants.stock }).from(variants);
+    expect(otilcStock).toHaveLength(seedData.otilc.products.length);
+    expect(otilcStock.every((v) => v.stock === 1)).toBe(true);
   });
 });
