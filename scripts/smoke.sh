@@ -1,31 +1,64 @@
 #!/bin/sh
-# Smoke test de leitura da OTILC em produção (ou local).
+# Smoke test de leitura da loja em produção (ou local).
 # Uso: scripts/smoke.sh <URL_DA_API> <URL_DA_LOJA>
 #   ex.: scripts/smoke.sh http://localhost:3333 http://localhost:3000
+# Loja Demo (spec-042): BRAND=demo scripts/smoke.sh <URL_DA_API> <URL_DA_LOJA>
+#   Além do de sempre, falha se "OTILC" (em qualquer caixa) ou "Veja além" aparecer no corpo,
+#   no <title> ou nos headers de qualquer resposta.
 # Só faz GET: não cria pedido, não faz login, não envia segredo.
 # Sai com código diferente de zero na primeira falha.
 set -eu
 
 if [ $# -ne 2 ]; then
-  echo "Uso: $0 <URL_DA_API> <URL_DA_LOJA>" >&2
+  echo "Uso: [BRAND=otilc|demo] $0 <URL_DA_API> <URL_DA_LOJA>" >&2
   exit 2
 fi
+
+brand="${BRAND:-otilc}"
+case "$brand" in
+  otilc | demo) ;;
+  *)
+    echo "BRAND precisa ser otilc ou demo." >&2
+    exit 2
+    ;;
+esac
 
 api="${1%/}"
 web="${2%/}"
 tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
+headers="$(mktemp)"
+trap 'rm -f "$tmp" "$headers"' EXIT
 
-# get <rótulo> <url>: guarda o corpo em $tmp e exige HTTP 200.
+# Na Loja Demo, nada da OTILC na resposta: nem no corpo (o <title> está nele), nem nos headers.
+# Mostra o trecho achado, para quem lê o log saber onde a marca vazou.
+assert_no_otilc() {
+  label="$1"
+  for part in headers corpo; do
+    if [ "$part" = headers ]; then file="$headers"; else file="$tmp"; fi
+    hit="$(grep -oiE '.{0,40}(otilc|veja além).{0,40}' "$file" | head -n 1 || true)"
+    if [ -n "$hit" ]; then
+      echo "FALHOU  $label: a OTILC aparece em $part da Loja Demo: $hit" >&2
+      exit 1
+    fi
+  done
+}
+
+# get <rótulo> <url>: guarda corpo em $tmp e headers em $headers e exige HTTP 200.
 get() {
   label="$1"
   url="$2"
-  status="$(curl -sS -o "$tmp" -w '%{http_code}' --connect-timeout 10 --max-time 30 "$url" || true)"
+  status="$(curl -sS -D "$headers" -o "$tmp" -w '%{http_code}' --connect-timeout 10 --max-time 30 "$url" || true)"
   if [ "$status" != "200" ]; then
     echo "FALHOU  $label ($url): HTTP ${status:-000}" >&2
     exit 1
   fi
-  echo "OK      $label"
+  if [ "$brand" = demo ]; then
+    assert_no_otilc "$label"
+    title="$(tr '\n' ' ' <"$tmp" | grep -o '<title>[^<]*</title>' | head -n 1 || true)"
+    echo "OK      $label${title:+ $title}"
+  else
+    echo "OK      $label"
+  fi
 }
 
 get "API /api/health" "$api/api/health"
@@ -46,4 +79,4 @@ if ! grep -q 'Entrar' "$tmp"; then
   exit 1
 fi
 
-echo "Smoke test concluído: tudo certo."
+echo "Smoke test concluído ($brand): tudo certo."
