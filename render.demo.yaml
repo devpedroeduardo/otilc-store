@@ -19,9 +19,12 @@ services:
     autoDeployTrigger: checksPass
     # O plano free não tem Pre-Deploy Command (https://render.com/docs/deploys#pre-deploy-command).
     # Como a própria doc do Render sugere para o free (https://render.com/docs/docker), a migração
-    # roda no início do contêiner, antes da API. Ela é idempotente: sem migração nova, não faz nada.
-    # Se falhar, a API não sobe e o health check segura a versão anterior no ar.
-    dockerCommand: /bin/sh -c "node /repo/apps/api/dist/db/migrate.js && node /repo/apps/api/dist/main.js"
+    # roda no início do contêiner, antes da API, em todo start: deploy, restart e ao acordar do
+    # sono do free. Ela é idempotente: sem migração nova, não faz nada. Se falhar, a API não sobe.
+    # Num deploy, o health check mantém a versão anterior no ar; num restart não há versão anterior
+    # servindo, e a demo fica fora até a migração passar. O `exec` troca o shell pelo Node, que vira
+    # o PID 1 e recebe o SIGTERM do Render (desligamento gracioso do Nest).
+    dockerCommand: /bin/sh -c "node /repo/apps/api/dist/db/migrate.js && exec node /repo/apps/api/dist/main.js"
     envVars:
       - key: NODE_ENV
         value: production
