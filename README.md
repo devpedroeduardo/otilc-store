@@ -181,6 +181,7 @@ O CI roda a cada push formatação, tipos, testes unitários, testes de integra�
 - [x] E-mail de confirmação do pedido pago, com outbox no banco (envio real em produção depois de verificar o domínio no Resend)
 - [x] Testes E2E da loja e do painel com Playwright, rodando no CI
 - [ ] Deploy: loja na Vercel, API no Render e banco no Supabase ([runbook](docs/deploy.md))
+- [ ] Várias lojas no mesmo VPS, com Caddy, um Postgres e um projeto Docker por loja ([runbook](docs/deploy-vps.md)); o backup entra na spec-044
 - [ ] Candidata: pagamento simulado só na Loja Demo, para o pedido chegar a "pago" sem o webhook, que o sandbox do Mercado Pago não entrega
 
 O banco de produção é Supabase (us-east-1), com RLS habilitado em todas as tabelas do `public` e sem policies: a Data API do Supabase (roles `anon` e `authenticated`) não lê nem escreve nada, e a API NestJS, única porta do banco, continua funcionando como antes. Detalhes na [spec-010](specs/010-rls-supabase.md).
