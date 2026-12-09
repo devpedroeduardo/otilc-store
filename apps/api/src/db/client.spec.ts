@@ -67,6 +67,52 @@ describe('poolConfig', () => {
   });
 });
 
+describe('poolConfig com DATABASE_SSL (spec-043)', () => {
+  const URL_VPS = 'postgres://loja_demo:senha-ficticia@postgres:5432/loja_demo';
+
+  it('em produção, sem CA e sem DATABASE_SSL, recusa como antes', () => {
+    expect(() => poolConfig(URL_VPS, { NODE_ENV: 'production' })).toThrow(
+      /DATABASE_CA_CERT: Obrigatória em produção/,
+    );
+  });
+
+  it('em produção, DATABASE_SSL=disable sem CA cria o pool sem ssl', () => {
+    const config = poolConfig(URL_VPS, { NODE_ENV: 'production', DATABASE_SSL: 'disable' });
+    expect(config).toEqual({ connectionString: URL_VPS, max: 10 });
+    expect(config).not.toHaveProperty('ssl');
+  });
+
+  it('qualquer outro valor recusa conectar, sem imprimir a URL', () => {
+    for (const DATABASE_SSL of ['false', '0', 'off', '', 'DISABLE', 'disable ']) {
+      for (const NODE_ENV of ['production', 'development']) {
+        expect(() => poolConfig(URL_VPS, { NODE_ENV, DATABASE_SSL })).toThrow(
+          /DATABASE_SSL: Só aceita disable, escrito por extenso/,
+        );
+      }
+    }
+    try {
+      poolConfig(URL_VPS, { NODE_ENV: 'production', DATABASE_SSL: 'off' });
+    } catch (err) {
+      expect((err as Error).message).not.toContain('senha-ficticia');
+    }
+  });
+
+  it('com CA e sem DATABASE_SSL, nada muda; com as duas, recusa', () => {
+    expect(poolConfig(URL_POOLER, { NODE_ENV: 'production', DATABASE_CA_CERT: CA_PEM })).toEqual({
+      connectionString: URL_POOLER,
+      max: 10,
+      ssl: { rejectUnauthorized: true, ca: CA_PEM },
+    });
+    expect(() =>
+      poolConfig(URL_POOLER, {
+        NODE_ENV: 'production',
+        DATABASE_CA_CERT: CA_PEM,
+        DATABASE_SSL: 'disable',
+      }),
+    ).toThrow(/DATABASE_SSL: Não combine disable com DATABASE_CA_CERT/);
+  });
+});
+
 describe('runMigrations', () => {
   beforeEach(() => {
     created.length = 0;
@@ -87,6 +133,12 @@ describe('runMigrations', () => {
     );
     expect(created).toEqual([]);
     expect(migrate).not.toHaveBeenCalled();
+  });
+
+  it('com DATABASE_SSL=disable, migra sem SSL em produção (Postgres do VPS)', async () => {
+    await runMigrations(URL_LOCAL, { NODE_ENV: 'production', DATABASE_SSL: 'disable' });
+    expect(created).toEqual([{ connectionString: URL_LOCAL, max: 10 }]);
+    expect(migrate).toHaveBeenCalledTimes(1);
   });
 
   it('fora de produção, migra sem SSL como hoje', async () => {
