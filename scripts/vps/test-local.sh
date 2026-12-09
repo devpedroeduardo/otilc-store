@@ -126,6 +126,26 @@ for ruim in Loja-X loja_x 'loja x' ''; do
 done
 ok "nova-loja.sh recusa loja existente e slug inválido"
 
+# CREATE DATABASE falha se outra sessão estiver no template1. O nova-loja.sh tem de sair com erro
+# sem deixar usuário, banco nem arquivo para trás.
+infra_compose exec -T postgres psql -X -U postgres -d template1 -c 'SELECT pg_sleep(30)' \
+  >/dev/null 2>&1 &
+segura=$!
+for _ in $(seq 1 20); do
+  [[ "$(psql_admin -tAc "SELECT count(*) FROM pg_stat_activity WHERE datname = 'template1'")" -gt 0 ]] &&
+    break
+  sleep 0.5
+done
+if scripts/vps/nova-loja.sh falha-banco; then falha "nova-loja.sh passou com o template1 ocupado"; fi
+psql_admin -tAc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'template1'" \
+  >/dev/null
+wait "$segura" || true
+[[ "$(psql_admin -tAc "SELECT count(*) FROM pg_roles WHERE rolname = 'loja_falha_banco'")
+$(psql_admin -tAc "SELECT count(*) FROM pg_database WHERE datname = 'loja_falha_banco'")" == $'0\n0' ]] ||
+  falha "o nova-loja.sh deixou usuário ou banco órfão"
+[[ ! -e "$LOJAS_STORES_DIR/falha-banco.env" ]] || falha "o nova-loja.sh deixou o .env"
+ok "nova-loja.sh com CREATE DATABASE falhando não deixa usuário, banco nem arquivo"
+
 passo "Subindo as lojas (loja.sh up)"
 scripts/vps/loja.sh otilc up
 scripts/vps/loja.sh demo up

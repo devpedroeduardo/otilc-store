@@ -62,15 +62,24 @@ while IFS= read -r linha || [[ -n "$linha" ]]; do
   esac
 done <"$INFRA_DIR/stores/example.env" >"$tmp"
 
-# Erro em comando com senha não vai para o log do Postgres (log_min_error_statement), e o REVOKE
-# tira o CONNECT padrão de PUBLIC: só o usuário da loja entra no banco dela.
+# Erro em comando com senha não vai para o log do Postgres (log_min_error_statement).
 psql_admin <<SQL
 SET log_min_error_statement TO PANIC;
 CREATE ROLE $ident LOGIN PASSWORD '$senha';
+SQL
+# O REVOKE tira o CONNECT padrão de PUBLIC: só o usuário da loja entra no banco dela. Se o banco
+# não sair, o usuário criado acima sai junto, para uma nova tentativa não esbarrar num órfão.
+if ! psql_admin <<SQL
 CREATE DATABASE $ident OWNER $ident;
 REVOKE CONNECT, TEMPORARY ON DATABASE $ident FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE $ident TO $ident;
 SQL
+then
+  if psql_admin <<<"DROP DATABASE IF EXISTS $ident; DROP ROLE IF EXISTS $ident;"; then
+    falha "não deu para criar o banco $ident. O usuário criado foi removido e nada ficou para trás."
+  fi
+  falha "não deu para criar o banco $ident, e a limpeza falhou: remova $ident à mão (DROP DATABASE e DROP ROLE)."
+fi
 
 chmod 600 "$tmp"
 mv "$tmp" "$arquivo"
