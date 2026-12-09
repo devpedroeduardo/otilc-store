@@ -1,0 +1,65 @@
+# Infraestrutura compartilhada pelas lojas do VPS (spec-043): Caddy (HTTPS e proxy por host) e um
+# Postgres com um banco e um usuário por loja. Suba com scripts/vps/infra.sh up, que passa o
+# arquivo de segredos (stores/_infra.env, fora do git). Só o Caddy publica portas; o Postgres
+# fica só na rede Docker `lojas`, sem porta no host.
+name: lojas
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - '${LOJAS_HTTP_PORT:-80}:80'
+      - '${LOJAS_HTTPS_PORT:-443}:443'
+      - '${LOJAS_HTTPS_PORT:-443}:443/udp'
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Um arquivo por loja, gerado pelo scripts/vps/loja.sh up a partir do stores/<slug>.env.
+      - ${LOJAS_SITES_DIR:-./caddy/sites}:/etc/caddy/sites:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [lojas]
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: '0.50'
+    logging: *logging
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      # Só vale na criação do volume. O infra.sh gera o valor no stores/_infra.env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Rode scripts/vps/infra.sh, que lê stores/_infra.env}
+      POSTGRES_DB: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks: [lojas]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: '1.00'
+    logging: *logging
+
+networks:
+  lojas:
+    name: lojas
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

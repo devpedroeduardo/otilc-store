@@ -9,3 +9,8 @@ coverage/
 !.env.example
 next-env.d.ts
 apps/api/uploads/
+# Segredos das lojas do VPS (spec-043): só o modelo fictício entra no git.
+infra/vps/stores/*.env
+!infra/vps/stores/example.env
+# Sites do Caddy gerados pelo scripts/vps/loja.sh a partir do .env de cada loja.
+infra/vps/caddy/sites/*.caddy

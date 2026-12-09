@@ -38,7 +38,7 @@ Decisões fechadas no grilling (nota "Grilling hospedagem em VPS", fichário "Fl
 - `apps/api/src/db/seed.ts` e `apps/api/src/db/seed.spec.ts` (aprovado pela Bússola em 2026-12-09): no banco remoto, `DATABASE_SSL=disable` vale no lugar do `DATABASE_CA_CERT`, só com o valor exato e a mesma validação da API; `STORE_BRAND=demo` e `SEED_REMOTE_TARGET` seguem obrigatórios. O alias `db` para a OTILC existe só no `test-local.sh`
 - `.github/workflows/ci.yml`: **só** o job novo `vps`; os jobs existentes não mudam
 - `.github/workflows/release.yml` (novo)
-- `.gitignore`: `infra/vps/stores/*.env`, exceto `example.env`
+- `.gitignore`: `infra/vps/stores/*.env`, exceto `example.env`, e `infra/vps/caddy/sites/*.caddy` (sites gerados pelo `loja.sh`; aprovado pela Bússola em 2026-12-09)
 - `docs/deploy-vps.md` (novo, Faísca), `docs/deploy.md` (só um link para o deploy-vps.md), `README.md` (só o Roadmap e um link)
 - `docs/agents/scorecard.md`: linha da spec-042, em commit separado
 - `specs/043-vps-multi-loja.md`
