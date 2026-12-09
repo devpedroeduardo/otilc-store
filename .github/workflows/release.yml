@@ -31,6 +31,14 @@ jobs:
     outputs:
       matriz: ${{ steps.matriz.outputs.matriz }}
     steps:
+      # Só publica o que já está na main: disparo em outra branch para aqui, e os jobs de build
+      # (que dependem deste) nem começam.
+      - name: Só a partir da main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::o release só roda a partir da main (disparado em $GITHUB_REF)"
+            exit 1
+          fi
       - id: matriz
         env:
           LOJAS: ${{ inputs.lojas }}
