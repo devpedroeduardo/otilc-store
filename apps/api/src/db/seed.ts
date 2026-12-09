@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { resolveBrand, toCents, type BrandSlug } from '@otilc/shared';
-import { createDatabase, type Database } from './client';
+import { createDatabase, isDatabaseSslDisabled, type Database } from './client';
 import { categories, productImages, products, variants } from './schema';
 import demo from './seed-data/demo-00.json';
 import drop from './seed-data/drop-00.json';
@@ -87,11 +87,18 @@ function databaseTarget(url: string): { user: string; host: string } {
  * sem STORE_BRAND, a OTILC. Banco remoto só para a Loja Demo publicada, com três condições:
  * SEED_REMOTE_TARGET igual a `<usuário>@<host>` da DATABASE_URL (no pooler do Supabase o host é
  * da região e o usuário `postgres.<ref>` é que aponta o projeto), STORE_BRAND=demo escrito e
- * DATABASE_CA_CERT para o SSL verificado. A seed da OTILC nunca roda fora da máquina local.
+ * DATABASE_CA_CERT para o SSL verificado. No Postgres do VPS (spec-043), sem SSL na rede Docker
+ * privada, DATABASE_SSL=disable vale no lugar do CA, com a mesma validação da API. A seed da OTILC
+ * nunca roda fora da máquina local.
  */
 export function seedTarget(
   url: string,
-  env: { STORE_BRAND?: string; SEED_REMOTE_TARGET?: string; DATABASE_CA_CERT?: string },
+  env: {
+    STORE_BRAND?: string;
+    SEED_REMOTE_TARGET?: string;
+    DATABASE_CA_CERT?: string;
+    DATABASE_SSL?: string;
+  },
 ): BrandSlug {
   const { user, host } = databaseTarget(url);
   if (LOCAL_DB_HOSTS.has(host)) return resolveBrand(env.STORE_BRAND || undefined).slug;
@@ -108,8 +115,11 @@ export function seedTarget(
         'A seed da OTILC nunca roda fora da máquina local.',
     );
   }
-  if (!env.DATABASE_CA_CERT) {
-    throw new Error('Seed bloqueada: em banco remoto, defina DATABASE_CA_CERT (SSL verificado).');
+  if (!env.DATABASE_CA_CERT && !isDatabaseSslDisabled(env.DATABASE_SSL)) {
+    throw new Error(
+      'Seed bloqueada: em banco remoto, defina DATABASE_CA_CERT (SSL verificado) ' +
+        'ou, só no Postgres do VPS, DATABASE_SSL=disable.',
+    );
   }
   return 'demo';
 }

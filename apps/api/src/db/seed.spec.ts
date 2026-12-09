@@ -104,6 +104,49 @@ describe('seedTarget (spec-042)', () => {
     }
   });
 
+  describe('Postgres do VPS, sem SSL na rede Docker (spec-043)', () => {
+    const vpsUrl = 'postgres://loja_demo:teste-ficticio@postgres:5432/loja_demo';
+    const vpsEnv = { STORE_BRAND: 'demo', SEED_REMOTE_TARGET: 'loja_demo@postgres' };
+
+    it('demo com o alvo certo, sem CA e sem DATABASE_SSL: bloqueia', () => {
+      expect(() => seedTarget(vpsUrl, vpsEnv)).toThrow(/DATABASE_CA_CERT.*DATABASE_SSL=disable/);
+    });
+
+    it('demo com o alvo certo e DATABASE_SSL=disable: libera a demo', () => {
+      expect(seedTarget(vpsUrl, { ...vpsEnv, DATABASE_SSL: 'disable' })).toBe('demo');
+    });
+
+    it('OTILC remota com DATABASE_SSL=disable: bloqueia', () => {
+      for (const STORE_BRAND of ['otilc', undefined, '']) {
+        expect(() =>
+          seedTarget(vpsUrl, { ...vpsEnv, STORE_BRAND, DATABASE_SSL: 'disable' }),
+        ).toThrow(/só a Loja Demo/);
+      }
+    });
+
+    it('alvo que não bate com usuário@host: bloqueia, mesmo com DATABASE_SSL=disable', () => {
+      for (const SEED_REMOTE_TARGET of [
+        undefined,
+        'postgres',
+        'loja_otilc@postgres',
+        'loja_demo@db',
+        'loja_demo@postgres.',
+      ]) {
+        expect(() =>
+          seedTarget(vpsUrl, { ...vpsEnv, SEED_REMOTE_TARGET, DATABASE_SSL: 'disable' }),
+        ).toThrow(/não é local.*SEED_REMOTE_TARGET/);
+      }
+    });
+
+    it('DATABASE_SSL com outro valor: bloqueia com a mesma regra da API', () => {
+      for (const DATABASE_SSL of ['false', 'off', '0', '', 'DISABLE']) {
+        expect(() => seedTarget(vpsUrl, { ...vpsEnv, DATABASE_SSL })).toThrow(
+          /DATABASE_SSL: Só aceita disable, escrito por extenso/,
+        );
+      }
+    });
+  });
+
   it('recusa host ou usuário na query, que o pg usa no lugar dos da URL', () => {
     for (const url of [
       'postgres://u:teste-ficticio@localhost:5432/db?host=remoto.example.test',
