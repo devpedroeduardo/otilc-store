@@ -223,3 +223,14 @@ jobs:
         run: docker compose logs
       - if: always()
         run: docker compose down -v
+
+  # Várias lojas no mesmo host (spec-043): Caddy com tls internal, Postgres com um banco por loja
+  # e as lojas otilc e demo pelos scripts de produção. Smoke por HTTPS, isolamento dos bancos,
+  # portas, limites e update com migração sem derrubar a outra loja (scripts/vps/test-local.sh).
+  # Fora dos checks obrigatórios do ruleset.
+  vps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/vps/test-local.sh
