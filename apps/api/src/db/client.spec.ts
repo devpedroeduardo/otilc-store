@@ -119,6 +119,22 @@ describe('poolConfig com DATABASE_SSL (spec-043)', () => {
     }
   });
 
+  it('disable com host, hostaddr ou user na query recusa: o pg conectaria em outro destino', () => {
+    for (const query of [
+      'host=evil.example.com',
+      'hostaddr=192.0.2.10',
+      'user=postgres',
+      'application_name=x&host=evil.example.com',
+    ]) {
+      const url = `${URL_VPS}?${query}`;
+      for (const NODE_ENV of ['production', 'development']) {
+        expect(() => poolConfig(url, { NODE_ENV, DATABASE_SSL: 'disable' })).toThrow(
+          /DATABASE_SSL: disable não aceita host, hostaddr nem user na query/,
+        );
+      }
+    }
+  });
+
   it('disable aceita nome de serviço do Docker e localhost', () => {
     for (const host of ['postgres', 'db', 'localhost', 'lojas_postgres-1']) {
       const url = `postgres://u:senha-ficticia@${host}:5432/db`;
@@ -171,6 +187,19 @@ describe('runMigrations', () => {
     await runMigrations(URL_LOCAL, { NODE_ENV: 'production', DATABASE_SSL: 'disable' });
     expect(created).toEqual([{ connectionString: URL_LOCAL, max: 10 }]);
     expect(migrate).toHaveBeenCalledTimes(1);
+  });
+
+  it('com DATABASE_SSL=disable e host ou hostaddr na query, não chega a migrar', async () => {
+    for (const query of ['host=evil.example.com', 'hostaddr=192.0.2.10']) {
+      await expect(
+        runMigrations(`postgres://u:senha-ficticia@postgres:5432/db?${query}`, {
+          NODE_ENV: 'production',
+          DATABASE_SSL: 'disable',
+        }),
+      ).rejects.toThrow(/DATABASE_SSL: disable não aceita host, hostaddr nem user na query/);
+    }
+    expect(created).toEqual([]);
+    expect(migrate).not.toHaveBeenCalled();
   });
 
   it('fora de produção, migra sem SSL como hoje', async () => {

@@ -28,22 +28,42 @@ export const databaseSslSchema = z.literal('disable', { message: DATABASE_SSL_ME
  * `postgres`). Host com ponto, IP, IPv6 ou lista de hosts é banco fora dela, como o Supabase: lá
  * a senha iria em texto puro.
  */
-export const DATABASE_SSL_HOST =
+const DATABASE_SSL_HOST =
   'disable só vale com o host do banco igual a um nome de serviço da rede Docker, sem ponto.';
+const DATABASE_SSL_QUERY =
+  'disable não aceita host, hostaddr nem user na query da DATABASE_URL: trocam o destino.';
 
-export function isDockerServiceHost(url: string): boolean {
-  let host: string;
+/**
+ * Parâmetros da query que o `pg` usa no lugar do que está escrito na URL: `host` troca o destino
+ * (pg-connection-string copia a query para a configuração e o `host` dela vence), `hostaddr` é o
+ * equivalente do libpq e `user` troca o usuário. A seed e o `DATABASE_SSL=disable` recusam os três.
+ */
+const CONNECTION_OVERRIDES = ['host', 'hostaddr', 'user'] as const;
+
+/** O primeiro parâmetro da query que troca destino ou usuário, ou `undefined`. */
+export function connectionOverride(url: URL): string | undefined {
+  return CONNECTION_OVERRIDES.find((key) => url.searchParams.has(key));
+}
+
+/**
+ * Por que `disable` não vale para esta URL, ou `null` se vale: o host precisa ser um nome de
+ * serviço do Docker e a query não pode trocar o destino. Sem host na conexão, o `pg` cairia no
+ * `PGHOST` do ambiente; aqui o host vazio já é recusado.
+ */
+export function databaseSslDisableProblem(url: string): string | null {
+  let parsed: URL;
   try {
-    host = new URL(url).hostname;
+    parsed = new URL(url);
   } catch {
-    return false;
+    return DATABASE_SSL_HOST;
   }
-  return /^[A-Za-z0-9_-]+$/.test(host);
+  if (connectionOverride(parsed)) return DATABASE_SSL_QUERY;
+  return /^[A-Za-z0-9_-]+$/.test(parsed.hostname) ? null : DATABASE_SSL_HOST;
 }
 
 /**
  * `true` com `DATABASE_SSL=disable` e o banco num nome de serviço do Docker, `false` sem a
- * variável. Outro valor, ou `disable` com host fora da rede Docker, derruba o boot.
+ * variável. Outro valor, ou `disable` com destino fora da rede Docker, derruba o boot.
  */
 export function isDatabaseSslDisabled(value: unknown, url: string): boolean {
   const parsed = databaseSslSchema.safeParse(value);
@@ -51,9 +71,8 @@ export function isDatabaseSslDisabled(value: unknown, url: string): boolean {
     throw new Error(`Configuração inválida: DATABASE_SSL: ${DATABASE_SSL_MESSAGE}`);
   }
   if (parsed.data !== 'disable') return false;
-  if (!isDockerServiceHost(url)) {
-    throw new Error(`Configuração inválida: DATABASE_SSL: ${DATABASE_SSL_HOST}`);
-  }
+  const problem = databaseSslDisableProblem(url);
+  if (problem) throw new Error(`Configuração inválida: DATABASE_SSL: ${problem}`);
   return true;
 }
 

@@ -149,6 +149,14 @@ describe('seedTarget (spec-042)', () => {
       ).toThrow(/DATABASE_SSL: disable só vale com o host do banco igual a um nome de serviço/);
     });
 
+    it('host ou hostaddr na query com DATABASE_SSL=disable: bloqueia', () => {
+      for (const query of ['host=evil.example.com', 'hostaddr=192.0.2.10']) {
+        expect(() =>
+          seedTarget(`${vpsUrl}?${query}`, { ...vpsEnv, DATABASE_SSL: 'disable' }),
+        ).toThrow(/na query, que troca o destino/);
+      }
+    });
+
     it('DATABASE_SSL com outro valor: bloqueia com a mesma regra da API', () => {
       for (const DATABASE_SSL of ['false', 'off', '0', '', 'DISABLE']) {
         expect(() => seedTarget(vpsUrl, { ...vpsEnv, DATABASE_SSL })).toThrow(

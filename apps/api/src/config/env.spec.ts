@@ -163,6 +163,18 @@ describe('loadEnv', () => {
       ).toBe('disable');
     });
 
+    it('disable com host ou hostaddr na query da DATABASE_URL não sobe', () => {
+      for (const query of ['host=evil.example.com', 'hostaddr=192.0.2.10']) {
+        expect(() =>
+          loadEnv({
+            ...prodSemCa,
+            DATABASE_URL: `postgres://u@postgres:5432/db?${query}`,
+            DATABASE_SSL: 'disable',
+          }),
+        ).toThrow(/DATABASE_SSL: disable não aceita host, hostaddr nem user na query/);
+      }
+    });
+
     it('CA e DATABASE_SSL=disable juntas não sobem', () => {
       expect(() => loadEnv({ ...prod, DATABASE_SSL: 'disable' })).toThrow(
         /DATABASE_SSL: Não combine disable com DATABASE_CA_CERT/,

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { resolveBrand, toCents, type BrandSlug } from '@otilc/shared';
-import { createDatabase, isDatabaseSslDisabled, type Database } from './client';
+import { connectionOverride, createDatabase, isDatabaseSslDisabled, type Database } from './client';
 import { categories, productImages, products, variants } from './schema';
 import demo from './seed-data/demo-00.json';
 import drop from './seed-data/drop-00.json';
@@ -51,9 +51,6 @@ export function assertLocalDatabaseUrl(url: string): void {
   }
 }
 
-/** Parâmetros da query que o `pg` usa no lugar do host e do usuário escritos na URL. */
-const CONNECTION_OVERRIDES = ['host', 'hostaddr', 'user'];
-
 /**
  * Usuário e host em que o `pg` vai conectar. O guard compara com o que está escrito na URL, então
  * recusa o que faria o `pg` ir para outro lugar: host ou usuário na query (`?host=`), mais de um
@@ -69,12 +66,11 @@ function databaseTarget(url: string): { user: string; host: string } {
   if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
     throw new Error('DATABASE_URL inválida: use postgres:// ou postgresql://.');
   }
-  for (const key of CONNECTION_OVERRIDES) {
-    if (parsed.searchParams.has(key)) {
-      throw new Error(
-        `Seed bloqueada: a DATABASE_URL traz "${key}" na query, que troca o destino.`,
-      );
-    }
+  const override = connectionOverride(parsed);
+  if (override) {
+    throw new Error(
+      `Seed bloqueada: a DATABASE_URL traz "${override}" na query, que troca o destino.`,
+    );
   }
   if (/[,%]/.test(parsed.hostname)) {
     throw new Error('Seed bloqueada: a DATABASE_URL tem mais de um host ou host codificado.');

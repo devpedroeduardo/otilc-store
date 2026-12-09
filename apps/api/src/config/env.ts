@@ -1,11 +1,6 @@
 import { BRAND_SLUGS, resolveBrand, type Brand } from '@otilc/shared';
 import { z } from 'zod';
-import {
-  DATABASE_SSL_HOST,
-  DATABASE_SSL_WITH_CA,
-  databaseSslSchema,
-  isDockerServiceHost,
-} from '../db/client';
+import { DATABASE_SSL_WITH_CA, databaseSslDisableProblem, databaseSslSchema } from '../db/client';
 
 /** Variável vazia no .env (`MP_ACCESS_TOKEN=`) conta como ausente. */
 const blankAsMissing = (v: unknown) => (v === '' ? undefined : v);
@@ -97,8 +92,8 @@ const envSchema = z
     }
     if (env.DATABASE_SSL && env.DATABASE_CA_CERT)
       ctx.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: DATABASE_SSL_WITH_CA });
-    if (env.DATABASE_SSL && !isDockerServiceHost(env.DATABASE_URL))
-      ctx.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: DATABASE_SSL_HOST });
+    const sslProblem = env.DATABASE_SSL ? databaseSslDisableProblem(env.DATABASE_URL) : null;
+    if (sslProblem) ctx.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: sslProblem });
     if (env.NODE_ENV !== 'production') return;
     if (!env.STORE_BRAND)
       ctx.addIssue({
