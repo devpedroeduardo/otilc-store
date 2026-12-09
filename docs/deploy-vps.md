@@ -271,14 +271,16 @@ Não apague nada na origem na hora. Deixe o serviço do Render suspenso e o proj
 
 ## 13. Quando algo falha
 
-| Sintoma                                            | O que olhar                                                                                                        |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `loja.sh` reclama de `chmod 600` ou de `LOJA_SLUG` | O arquivo `stores/<slug>.env` foi mexido. Volte a permissão (`chmod 600`) e confira o `LOJA_SLUG`.                 |
-| `up` espera e falha na `api`                       | `loja.sh <slug> logs api`. Em produção a API recusa subir com `MP_*` vazias ou `DATABASE_URL` errada.              |
-| Site abre com aviso de certificado                 | DNS ainda não aponta para o VPS, ou 80/443 fechadas. `infra.sh logs caddy` mostra o erro do Let's Encrypt.         |
-| `update` terminou com erro de migração             | A loja segue na versão anterior. Leia a saída da migração, corrija com uma migração nova e rode o release de novo. |
-| `docker pull` negado                               | O login no GHCR (seção 4) venceu ou o token perdeu o escopo `read:packages`.                                       |
-| Uma loja lenta derruba as outras                   | `docker stats`: sinal de teto de memória ou disco cheio (`df -h`). Veja a seção 2 e a seção 10.                    |
+| Sintoma                                                                | O que olhar                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loja.sh` reclama de `chmod 600` ou de `LOJA_SLUG`                     | O arquivo `stores/<slug>.env` foi mexido. Volte a permissão (`chmod 600`) e confira o `LOJA_SLUG`.                                                                                                                |
+| `up` espera e falha na `api`                                           | `loja.sh <slug> logs api`. Em produção a API recusa subir com `MP_*` vazias ou `DATABASE_URL` errada.                                                                                                             |
+| Site abre com aviso de certificado                                     | DNS ainda não aponta para o VPS, ou 80/443 fechadas. `infra.sh logs caddy` mostra o erro do Let's Encrypt.                                                                                                        |
+| `update` terminou com erro de migração                                 | A loja segue na versão anterior. Leia a saída da migração, corrija com uma migração nova e rode o release de novo.                                                                                                |
+| `docker pull` negado                                                   | O login no GHCR (seção 4) venceu ou o token perdeu o escopo `read:packages`.                                                                                                                                      |
+| `update` terminou com `api` ou `web` não saudáveis                     | Os containers já estão na tag nova, mas o `.env` ainda tem a antiga. Rode `loja.sh <slug> update <tag anterior>` para voltar.                                                                                     |
+| `nova-loja.sh` diz que o usuário ou o banco já existe, e não há `.env` | Sobra de uma criação que falhou no meio. Apague com `docker compose -p lojas exec postgres psql -U postgres -c 'DROP DATABASE IF EXISTS loja_<slug>'` e depois `DROP ROLE IF EXISTS loja_<slug>`, e rode de novo. |
+| Uma loja lenta derruba as outras                                       | `docker stats`: sinal de teto de memória ou disco cheio (`df -h`). Veja a seção 2 e a seção 10.                                                                                                                   |
 
 ## Provar localmente
 
