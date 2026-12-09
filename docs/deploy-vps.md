@@ -225,7 +225,7 @@ Antes da janela:
 
 - [ ] Faça as seções 1 a 6 (VPS, DNS, GHCR, release, infraestrutura). Baixe o TTL dos registros DNS da loja para 5 minutos, um dia antes.
 - [ ] Crie a loja com `nova-loja.sh` e preencha o `.env` (seção 7, passos 1 a 3), com as mesmas `MP_*` do Render. Ainda não rode `loja.sh up`. O banco precisa estar vazio quando o restore rodar.
-- [ ] Tenha no seu computador um `pg_dump` de versão **igual ou maior** que a do Postgres do Supabase (`psql --version` e a versão do painel). Se precisar, rode-o por `docker run --rm -i postgres:17-alpine pg_dump ...`.
+- [ ] Use o `pg_dump` 17, a mesma versão do Postgres do VPS (`postgres:17-alpine`). O `pg_restore` 17 lê dumps de 15, 16 e 17, e um `pg_dump` mais novo que o `pg_restore` gera um arquivo que ele recusa. O comando abaixo já roda o `pg_dump` 17 por Docker, então você só precisa do Docker no seu computador.
 
 Na janela:
 
@@ -234,16 +234,21 @@ Na janela:
 
    ```bash
    read -rs SUPABASE_URL
-   pg_dump --format=custom --no-owner --no-privileges -n public -n drizzle --dbname="$SUPABASE_URL" \
+   export SUPABASE_URL
+   docker run --rm -i -e SUPABASE_URL postgres:17-alpine sh -c \
+     'pg_dump --format=custom --no-owner --no-privileges -n public -n drizzle --dbname="$SUPABASE_URL"' \
      | ssh deploy@VPS 'docker compose -p lojas exec -T postgres \
-         pg_restore -U postgres -d loja_minha_loja --no-owner --role=loja_minha_loja --exit-on-error'
+         pg_restore -U postgres -d loja_minha_loja --no-owner --role=loja_minha_loja \
+           --clean --if-exists --exit-on-error'
    unset SUPABASE_URL
    ```
 
    - `-n public -n drizzle` leva só o schema da loja e a tabela de controle das migrações, sem os schemas internos do Supabase. Troque `minha_loja` pelo slug com `_` no lugar de `-` (o nome do banco e do usuário).
+   - O `-e SUPABASE_URL` só com o nome passa a variável sem pôr a URL na linha de comando.
+   - `--clean --if-exists` troca o schema `public` que já existe no banco novo. O dump traz `CREATE SCHEMA public`, que sem isso falha e, com `--exit-on-error`, aborta o restore. É seguro porque o banco acabou de sair do `nova-loja.sh` e está vazio.
    - `--role` faz as tabelas pertencerem ao usuário da loja. `--no-owner` e `--no-privileges` tiram os donos e os `GRANT` do Supabase (`anon`, `authenticated`) que não existem aqui.
    - O RLS que o Supabase habilitou continua ligado e sem policies. O dono das tabelas, que é o usuário da loja, não é barrado por ele.
-   - Qualquer erro do restore interrompe tudo (`--exit-on-error`). Não siga adiante com um restore pela metade: reaplique do zero com `DROP DATABASE`/`CREATE DATABASE` pelo `psql` do container, ou apague e recrie a loja, e refaça.
+   - Qualquer erro do restore interrompe tudo (`--exit-on-error`). Não siga adiante com um restore pela metade: o `--clean` deixa repetir o mesmo comando sobre o banco. Se o erro persistir, apague o banco e o usuário da loja pelo `psql` do container, recrie com o `nova-loja.sh` e refaça.
 
 3. Confira os dados no VPS:
 
