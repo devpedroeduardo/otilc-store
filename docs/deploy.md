@@ -2,6 +2,8 @@
 
 API no Render, loja na Vercel, banco no Supabase (us-east-1). Este documento é o passo a passo do Pedro: tudo o que mexe em painel, conta ou segredo é feito por você, na ordem abaixo. Os agentes só escrevem arquivos de configuração e docs.
 
+Para rodar várias lojas num único VPS com Docker e Caddy, veja o [deploy-vps.md](deploy-vps.md).
+
 As seções 1 a 9 são da loja da OTILC. A Loja Demo, com banco, serviços e variáveis próprios, está na seção 10.
 
 > **Nunca cole segredo, URL de conexão ou token neste documento, em commit, em issue ou em chat.** Valores reais só vão direto nos painéis. Os exemplos abaixo são fictícios.
