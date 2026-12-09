@@ -115,7 +115,7 @@ export function seedTarget(
         'A seed da OTILC nunca roda fora da máquina local.',
     );
   }
-  if (!env.DATABASE_CA_CERT && !isDatabaseSslDisabled(env.DATABASE_SSL)) {
+  if (!env.DATABASE_CA_CERT && !isDatabaseSslDisabled(env.DATABASE_SSL, url)) {
     throw new Error(
       'Seed bloqueada: em banco remoto, defina DATABASE_CA_CERT (SSL verificado) ' +
         'ou, só no Postgres do VPS, DATABASE_SSL=disable.',

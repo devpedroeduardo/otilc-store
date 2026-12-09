@@ -144,6 +144,25 @@ describe('loadEnv', () => {
       expect(env.DATABASE_SSL).toBeUndefined();
     });
 
+    it('disable com o banco fora da rede Docker (host com ponto ou IP) não sobe', () => {
+      for (const host of ['pooler.example.test', '10.0.0.5']) {
+        expect(() =>
+          loadEnv({
+            ...prodSemCa,
+            DATABASE_URL: `postgres://u@${host}:5432/db`,
+            DATABASE_SSL: 'disable',
+          }),
+        ).toThrow(/DATABASE_SSL: disable só vale com o host do banco igual a um nome de serviço/);
+      }
+      expect(
+        loadEnv({
+          ...prodSemCa,
+          DATABASE_URL: 'postgres://u@postgres:5432/db',
+          DATABASE_SSL: 'disable',
+        }).DATABASE_SSL,
+      ).toBe('disable');
+    });
+
     it('CA e DATABASE_SSL=disable juntas não sobem', () => {
       expect(() => loadEnv({ ...prod, DATABASE_SSL: 'disable' })).toThrow(
         /DATABASE_SSL: Não combine disable com DATABASE_CA_CERT/,

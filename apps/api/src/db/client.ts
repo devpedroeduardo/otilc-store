@@ -23,13 +23,38 @@ export const DATABASE_SSL_WITH_CA = 'Não combine disable com DATABASE_CA_CERT.'
  */
 export const databaseSslSchema = z.literal('disable', { message: DATABASE_SSL_MESSAGE }).optional();
 
-/** `true` com `DATABASE_SSL=disable`, `false` sem a variável; outro valor derruba o boot. */
-export function isDatabaseSslDisabled(value: unknown): boolean {
+/**
+ * O banco sem SSL só existe na rede Docker privada, em que o host é o nome de um serviço (ex.:
+ * `postgres`). Host com ponto, IP, IPv6 ou lista de hosts é banco fora dela, como o Supabase: lá
+ * a senha iria em texto puro.
+ */
+export const DATABASE_SSL_HOST =
+  'disable só vale com o host do banco igual a um nome de serviço da rede Docker, sem ponto.';
+
+export function isDockerServiceHost(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return false;
+  }
+  return /^[A-Za-z0-9_-]+$/.test(host);
+}
+
+/**
+ * `true` com `DATABASE_SSL=disable` e o banco num nome de serviço do Docker, `false` sem a
+ * variável. Outro valor, ou `disable` com host fora da rede Docker, derruba o boot.
+ */
+export function isDatabaseSslDisabled(value: unknown, url: string): boolean {
   const parsed = databaseSslSchema.safeParse(value);
   if (!parsed.success) {
     throw new Error(`Configuração inválida: DATABASE_SSL: ${DATABASE_SSL_MESSAGE}`);
   }
-  return parsed.data === 'disable';
+  if (parsed.data !== 'disable') return false;
+  if (!isDockerServiceHost(url)) {
+    throw new Error(`Configuração inválida: DATABASE_SSL: ${DATABASE_SSL_HOST}`);
+  }
+  return true;
 }
 
 // No `pg`, parâmetros de SSL na URL sobrescrevem o `ssl` do Pool (`sslmode=no-verify` desliga a
@@ -52,7 +77,7 @@ function withoutSslParams(url: string): string {
  */
 export function poolConfig(url: string, source: DatabaseSslSource = process.env): PoolConfig {
   const ca = source.DATABASE_CA_CERT || undefined;
-  const sslDisabled = isDatabaseSslDisabled(source.DATABASE_SSL);
+  const sslDisabled = isDatabaseSslDisabled(source.DATABASE_SSL, url);
   if (sslDisabled && ca) {
     throw new Error(`Configuração inválida: DATABASE_SSL: ${DATABASE_SSL_WITH_CA}`);
   }

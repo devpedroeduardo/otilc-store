@@ -97,6 +97,38 @@ describe('poolConfig com DATABASE_SSL (spec-043)', () => {
     }
   });
 
+  it('disable com host fora da rede Docker (ponto, IP, IPv6, lista) recusa, sem imprimir a URL', () => {
+    for (const url of [
+      URL_POOLER,
+      'postgres://loja_demo:senha-ficticia@db.example.test:5432/loja_demo',
+      'postgres://loja_demo:senha-ficticia@10.0.0.5:5432/loja_demo',
+      'postgres://loja_demo:senha-ficticia@[::1]:5432/loja_demo',
+      'postgres://loja_demo:senha-ficticia@postgres,outro:5432/loja_demo',
+      'postgres://loja_demo:senha-ficticia@%70ostgres:5432/loja_demo',
+    ]) {
+      for (const NODE_ENV of ['production', 'development']) {
+        expect(() => poolConfig(url, { NODE_ENV, DATABASE_SSL: 'disable' })).toThrow(
+          /DATABASE_SSL: disable só vale com o host do banco igual a um nome de serviço/,
+        );
+      }
+    }
+    try {
+      poolConfig(URL_POOLER, { NODE_ENV: 'production', DATABASE_SSL: 'disable' });
+    } catch (err) {
+      expect((err as Error).message).not.toContain('senha-ficticia');
+    }
+  });
+
+  it('disable aceita nome de serviço do Docker e localhost', () => {
+    for (const host of ['postgres', 'db', 'localhost', 'lojas_postgres-1']) {
+      const url = `postgres://u:senha-ficticia@${host}:5432/db`;
+      expect(poolConfig(url, { NODE_ENV: 'production', DATABASE_SSL: 'disable' })).toEqual({
+        connectionString: url,
+        max: 10,
+      });
+    }
+  });
+
   it('com CA e sem DATABASE_SSL, nada muda; com as duas, recusa', () => {
     expect(poolConfig(URL_POOLER, { NODE_ENV: 'production', DATABASE_CA_CERT: CA_PEM })).toEqual({
       connectionString: URL_POOLER,
@@ -104,7 +136,7 @@ describe('poolConfig com DATABASE_SSL (spec-043)', () => {
       ssl: { rejectUnauthorized: true, ca: CA_PEM },
     });
     expect(() =>
-      poolConfig(URL_POOLER, {
+      poolConfig(URL_VPS, {
         NODE_ENV: 'production',
         DATABASE_CA_CERT: CA_PEM,
         DATABASE_SSL: 'disable',

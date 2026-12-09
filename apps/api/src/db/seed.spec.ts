@@ -138,6 +138,17 @@ describe('seedTarget (spec-042)', () => {
       }
     });
 
+    it('demo remota com DATABASE_SSL=disable e host com ponto (Supabase): bloqueia', () => {
+      const supabase = `postgres://${remoteUser}:teste-ficticio@${remoteHost}:5432/postgres`;
+      expect(() =>
+        seedTarget(supabase, {
+          STORE_BRAND: 'demo',
+          SEED_REMOTE_TARGET: `${remoteUser}@${remoteHost}`,
+          DATABASE_SSL: 'disable',
+        }),
+      ).toThrow(/DATABASE_SSL: disable só vale com o host do banco igual a um nome de serviço/);
+    });
+
     it('DATABASE_SSL com outro valor: bloqueia com a mesma regra da API', () => {
       for (const DATABASE_SSL of ['false', 'off', '0', '', 'DISABLE']) {
         expect(() => seedTarget(vpsUrl, { ...vpsEnv, DATABASE_SSL })).toThrow(
