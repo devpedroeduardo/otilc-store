@@ -64,6 +64,13 @@
       "when": 1794254962219,
       "tag": "0008_email_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796914845426,
+      "tag": "0009_frete_cep",
+      "breakpoints": true
     }
   ]
 }
