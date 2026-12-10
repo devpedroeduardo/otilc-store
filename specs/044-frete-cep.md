@@ -65,6 +65,7 @@ Decisões:
 - `docs/api/**`, `README.md` (Roadmap e uma seção curta de configuração do frete), `docs/deploy-vps.md` e `infra/vps/stores/example.env` (só as vars novas, valores fictícios)
 - `docs/agents/scorecard.md`: linha da spec-043, em commit separado
 - `infra/vps/loja.compose.yml`: só as vars de frete no `x-api-env`, repassadas do `stores/<slug>.env` sem valor (liberado pela Bússola)
+- `apps/api/src/common/zod-validation.pipe.spec.ts`: só fixtures que dependem do `checkoutSchema` e do produto novos, sem asserção alterada (liberado pela Bússola na rodada 1)
 - `specs/044-frete-cep.md`
 
 Precisou mexer em `pix.service.ts`, `payment-transition.service.ts`, workflows, Dockerfiles ou outro caminho? Pare e fale com a Bússola.
