@@ -7,6 +7,7 @@ import { createAdminUser } from '../src/admin-auth/new-admin';
 import { SESSION_COOKIE } from '../src/admin-auth/session-token';
 import { orderItems, products, variants } from '../src/db/schema';
 import { resetData, setupTestApp, teardownTestApp, type TestContext } from './setup';
+import { withShipping } from './shipping-setup';
 
 const WEB_ORIGIN = 'http://localhost:3000';
 const PASSWORD = randomBytes(24).toString('base64url');
@@ -23,6 +24,10 @@ const newProduct = {
   status: 'DRAFT',
   featured: false,
   categorySlug: 'camisetas',
+  weightGrams: 350,
+  lengthCm: 31,
+  widthCm: 24,
+  heightCm: 3,
 };
 
 describe('Admin: produtos, variações e estoque (integração com Postgres)', () => {
@@ -76,11 +81,12 @@ describe('Admin: produtos, variações e estoque (integração com Postgres)', (
     return row;
   }
 
-  function checkout(variantId: string, quantity = 1) {
-    return http()
-      .post('/api/orders')
-      .set('X-Forwarded-For', nextIp())
-      .send({ items: [{ variantId, quantity }], customer });
+  // A cotação de frete (spec-044) é gravada antes: o POST sai na hora, como antes.
+  const checkoutBody = (variantId: string, quantity = 1) =>
+    withShipping(ctx.db, { items: [{ variantId, quantity }], customer });
+
+  function checkout(body: Awaited<ReturnType<typeof checkoutBody>>) {
+    return http().post('/api/orders').set('X-Forwarded-For', nextIp()).send(body);
   }
 
   describe('autenticação e papéis', () => {
@@ -120,7 +126,7 @@ describe('Admin: produtos, variações e estoque (integração com Postgres)', (
     it('detalhe com estoque e reservado; 400 para id malformado e 404 inexistente', async () => {
       const seeded = await productBySlug('05-camiseta-preta');
       const variantId = seeded.variants[0].id;
-      await checkout(variantId).expect(201);
+      await checkout(await checkoutBody(variantId)).expect(201);
 
       const res = await get(`/api/admin/products/${seeded.id}`, staff).expect(200);
       expect(res.body).toMatchObject({
@@ -151,6 +157,10 @@ describe('Admin: produtos, variações e estoque (integração com Postgres)', (
         condition: 9.5,
         note: null,
         status: 'DRAFT',
+        weightGrams: 350,
+        lengthCm: 31,
+        widthCm: 24,
+        heightCm: 3,
         category: { slug: 'camisetas', name: 'Camisetas' },
         images: [],
         variants: [],
@@ -204,6 +214,35 @@ describe('Admin: produtos, variações e estoque (integração com Postgres)', (
       expect(new Date(res.body.updatedAt).getTime()).toBeGreaterThan(seeded.updatedAt.getTime());
     });
 
+    it('OWNER edita peso e medidas; zero, negativo ou fracionado é 400 e nada muda (spec-044)', async () => {
+      const seeded = await productBySlug('05-camiseta-preta');
+      const path = `/api/admin/products/${seeded.id}`;
+
+      const res = await send('patch', path, owner, { weightGrams: 420, heightCm: 6 }).expect(200);
+      expect(res.body).toMatchObject({ weightGrams: 420, lengthCm: 30, widthCm: 25, heightCm: 6 });
+
+      for (const patch of [{ weightGrams: 0 }, { lengthCm: -1 }, { widthCm: 2.5 }]) {
+        await send('patch', path, owner, patch).expect(400);
+      }
+      const [row] = await ctx.db.select().from(products).where(eq(products.id, seeded.id));
+      expect(row).toMatchObject({ weightGrams: 420, lengthCm: 30, widthCm: 25, heightCm: 6 });
+      await send('post', '/api/admin/products', owner, { ...newProduct, heightCm: 0 }).expect(400);
+    });
+
+    it('o banco recusa peso ou medida zerados mesmo fora da API (CHECK)', async () => {
+      const seeded = await productBySlug('05-camiseta-preta');
+      for (const values of [
+        { weightGrams: 0 },
+        { lengthCm: 0 },
+        { widthCm: -5 },
+        { heightCm: 0 },
+      ]) {
+        await expect(
+          ctx.db.update(products).set(values).where(eq(products.id, seeded.id)),
+        ).rejects.toThrow();
+      }
+    });
+
     it('STAFF não muda preço (403) e o preço continua o mesmo', async () => {
       const seeded = await productBySlug('05-camiseta-preta');
 
@@ -228,7 +267,7 @@ describe('Admin: produtos, variações e estoque (integração com Postgres)', (
 
     it('mudança de preço não altera pedidos antigos', async () => {
       const seeded = await productBySlug('05-camiseta-preta');
-      const order = await checkout(seeded.variants[0].id).expect(201);
+      const order = await checkout(await checkoutBody(seeded.variants[0].id)).expect(201);
 
       await send('patch', `/api/admin/products/${seeded.id}`, owner, {
         priceCents: seeded.priceCents * 3,
@@ -350,7 +389,7 @@ describe('Admin: produtos, variações e estoque (integração com Postgres)', (
         variants: [v],
       } = await productBySlug('05-camiseta-preta');
       await send('put', `/api/admin/variants/${v.id}/stock`, owner, { stock: 5 }).expect(200);
-      await checkout(v.id, 3).expect(201);
+      await checkout(await checkoutBody(v.id, 3)).expect(201);
 
       const res = await send('put', `/api/admin/variants/${v.id}/stock`, staff, {
         stock: 2,
@@ -381,7 +420,8 @@ describe('Admin: produtos, variações e estoque (integração com Postgres)', (
         await ctx.db.execute(sql`TRUNCATE order_items, orders CASCADE`);
         await ctx.db.update(variants).set({ stock: 10, reserved: 0 }).where(eq(variants.id, v.id));
 
-        const orders = Array.from({ length: 10 }, () => checkout(v.id));
+        const body = await checkoutBody(v.id);
+        const orders = Array.from({ length: 10 }, () => checkout(body));
         const stockUpdates = [2, 4, 6, 8, 3, 5].map((stock) =>
           send('put', `/api/admin/variants/${v.id}/stock`, staff, { stock }),
         );

@@ -19,6 +19,7 @@ import {
   type MercadoPagoMock,
 } from './pix-setup';
 import { resetData, teardownTestApp, type TestContext } from './setup';
+import { withShipping } from './shipping-setup';
 
 const RESEND_URL = 'https://api.resend.com/emails';
 const WEB_ORIGIN = 'http://localhost:3000';
@@ -115,7 +116,7 @@ describe('E-mail de confirmação do pedido pago (integração, provedores simul
     const res = await http()
       .post('/api/orders')
       .set('X-Forwarded-For', nextIp())
-      .send({ items: [{ variantId, quantity }], customer })
+      .send(await withShipping(ctx.db, { items: [{ variantId, quantity }], customer }))
       .expect(201);
     return res.body as { id: string; number: number; totalCents: number };
   }

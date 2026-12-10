@@ -16,6 +16,7 @@ import {
 import { PIX_CREATE_CONCURRENCY, PIX_CREATE_WAIT_MS } from '../src/payments/pix.service';
 import { fakeOrderId, mpStatus, notCancellable, setupPixTestApp, signature } from './pix-setup';
 import { resetData, setupTestApp, teardownTestApp, type TestContext } from './setup';
+import { withShipping } from './shipping-setup';
 
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 const customer = { name: 'Ana Souza', email: 'ana@example.com', phone: '+5585999990000' };
@@ -129,7 +130,7 @@ describe('Pix com Mercado Pago (integração com Postgres, provedor simulado)', 
     const res = await http()
       .post('/api/orders')
       .set('X-Forwarded-For', nextIp())
-      .send({ items, customer })
+      .send(await withShipping(ctx.db, { items, customer }))
       .expect(201);
     return res.body as { id: string; totalCents: number; expiresAt: string };
   }
@@ -898,7 +899,12 @@ describe('Pix desligado (sem variáveis do Mercado Pago)', () => {
     const order = await request(ctx.app.getHttpServer())
       .post('/api/orders')
       .set('X-Forwarded-For', '10.61.0.1')
-      .send({ items: [{ variantId: product!.variants[0].id, quantity: 1 }], customer })
+      .send(
+        await withShipping(ctx.db, {
+          items: [{ variantId: product!.variants[0].id, quantity: 1 }],
+          customer,
+        }),
+      )
       .expect(201);
 
     const res = await request(ctx.app.getHttpServer())
