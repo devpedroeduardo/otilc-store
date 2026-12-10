@@ -48,8 +48,23 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('parseCalculateResponse', () => {
-  it('lê preço em centavos sem ponto flutuante e usa price/delivery_time (não os custom_*)', () => {
-    expect(parseCalculateResponse([pac, { ...pac, id: 2, name: 'SEDEX', price: '5' }])).toEqual([
+  it('usa custom_price e custom_delivery_time quando vêm, em centavos sem ponto flutuante', () => {
+    expect(parseCalculateResponse([pac])).toEqual([
+      {
+        serviceId: 1,
+        serviceName: 'PAC',
+        carrierName: 'Correios',
+        priceCents: 4000,
+        deliveryDays: 12,
+      },
+    ]);
+    expect(parseCalculateResponse([{ ...pac, custom_price: '0.10' }])[0].priceCents).toBe(10);
+  });
+
+  it('sem custom_* (ausente ou null), usa price e delivery_time', () => {
+    const { custom_price: _p, custom_delivery_time: _d, ...plain } = pac;
+    const sedex = { ...pac, id: 2, name: 'SEDEX', custom_price: null, custom_delivery_time: null };
+    expect(parseCalculateResponse([plain, { ...sedex, price: '5' }])).toEqual([
       {
         serviceId: 1,
         serviceName: 'PAC',
@@ -65,7 +80,33 @@ describe('parseCalculateResponse', () => {
         deliveryDays: 9,
       },
     ]);
-    expect(parseCalculateResponse([{ ...pac, price: '0.10' }])[0].priceCents).toBe(10);
+    // Cada ajuste vale sozinho: só o preço ajustado mantém o prazo base, e vice-versa.
+    expect(parseCalculateResponse([{ ...plain, custom_price: '41.5' }])[0]).toMatchObject({
+      priceCents: 4150,
+      deliveryDays: 9,
+    });
+    expect(parseCalculateResponse([{ ...plain, custom_delivery_time: 4 }])[0]).toMatchObject({
+      priceCents: 3779,
+      deliveryDays: 4,
+    });
+  });
+
+  it('custom_* fora do formato descarta o serviço em vez de voltar ao valor sem ajuste', () => {
+    for (const bad of [
+      { custom_price: '0.00' },
+      { custom_price: 'R$ 40' },
+      { custom_price: 40 },
+      { custom_delivery_time: -1 },
+      { custom_delivery_time: '12' },
+    ]) {
+      expect(
+        parseCalculateResponse([
+          { ...pac, ...bad },
+          { ...pac, id: 2 },
+        ]),
+      ).toHaveLength(1);
+      expect(() => parseCalculateResponse([{ ...pac, ...bad }])).toThrow('resposta inválida');
+    }
   });
 
   it('serviço com error some, sem invalidar a resposta', () => {

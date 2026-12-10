@@ -62,17 +62,25 @@ const serviceWithErrorSchema = z.object({
   error: z.unknown().refine((error) => error !== undefined && error !== null && error !== false),
 });
 
+const deliveryTimeSchema = z.number().int().min(0).max(365);
+
+// custom_price e custom_delivery_time trazem os ajustes do painel do Melhor Envio e valem quando
+// vêm. Se um deles vier fora do formato, o serviço é descartado e não volta ao valor sem ajuste.
 const quotedServiceSchema = z.object({
   id: z.number().int().positive(),
   name: z.string().trim().min(1).max(80),
   price: priceSchema,
-  delivery_time: z.number().int().min(0).max(365),
+  custom_price: priceSchema.nullish(),
+  delivery_time: deliveryTimeSchema,
+  custom_delivery_time: deliveryTimeSchema.nullish(),
   company: z.object({ name: z.string().trim().min(1).max(80) }),
 });
 
 /**
  * Lê a resposta de `POST /api/v2/me/shipment/calculate` (docs.melhorenvio.com.br, "Cálculo de
- * fretes por produtos"): uma lista com um objeto por serviço. Serviço com `error` some; serviço
+ * fretes por produtos"): uma lista com um objeto por serviço. Preço e prazo saem de
+ * `custom_price` e `custom_delivery_time` quando vêm, senão de `price` e `delivery_time`.
+ * Serviço com `error` some; serviço
  * sem erro e fora do formato também, e a resposta só é inválida se nenhum serviço servir e algum
  * veio quebrado. Corpo que não é lista é inválido.
  */
@@ -91,8 +99,8 @@ export function parseCalculateResponse(body: unknown): CarrierQuote[] {
       serviceId: parsed.data.id,
       serviceName: parsed.data.name,
       carrierName: parsed.data.company.name,
-      priceCents: parsed.data.price,
-      deliveryDays: parsed.data.delivery_time,
+      priceCents: parsed.data.custom_price ?? parsed.data.price,
+      deliveryDays: parsed.data.custom_delivery_time ?? parsed.data.delivery_time,
     });
   }
   if (quotes.length === 0 && malformed > 0) throw new CarrierQuoteError('resposta inválida');

@@ -58,6 +58,7 @@ const ME_SERVICES = [
     price: '23.79',
     custom_price: '30.00',
     delivery_time: 7,
+    custom_delivery_time: 8,
     company: { id: 1, name: 'Correios' },
   },
   {
@@ -169,8 +170,8 @@ describe('Frete por CEP (integração, Melhor Envio e ViaCEP simulados)', () => 
             method: 'carrier',
             serviceName: 'PAC',
             carrierName: 'Correios',
-            priceCents: 2379,
-            deliveryDays: 9,
+            priceCents: 3000,
+            deliveryDays: 10,
             pickupAddress: null,
           },
           {
@@ -321,13 +322,13 @@ describe('Frete por CEP (integração, Melhor Envio e ViaCEP simulados)', () => 
       expect(res.body).toMatchObject({
         status: 'PENDING_PAYMENT',
         subtotalCents: v.price * 2,
-        shippingCents: 2379,
-        totalCents: v.price * 2 + 2379,
+        shippingCents: 3000,
+        totalCents: v.price * 2 + 3000,
         shipping: {
           method: 'carrier',
           serviceName: 'PAC',
           carrierName: 'Correios',
-          deliveryDays: 9,
+          deliveryDays: 10,
           pickupAddress: null,
         },
       });
@@ -338,12 +339,12 @@ describe('Frete por CEP (integração, Melhor Envio e ViaCEP simulados)', () => 
       const [row] = await ctx.db.select().from(orders).where(eq(orders.id, res.body.id));
       expect(row).toMatchObject({
         subtotalCents: v.price * 2,
-        shippingCents: 2379,
-        totalCents: v.price * 2 + 2379,
+        shippingCents: 3000,
+        totalCents: v.price * 2 + 3000,
         shippingMethod: 'carrier',
         shippingService: 'PAC',
         shippingCarrier: 'Correios',
-        shippingDays: 9,
+        shippingDays: 10,
         shippingPickupAddress: null,
         shipCep: LOCAL_CEP,
         shipStreet: address.street,
@@ -361,8 +362,8 @@ describe('Frete por CEP (integração, Melhor Envio e ViaCEP simulados)', () => 
         .expect(200);
       expect(got.body).toMatchObject({
         subtotalCents: v.price * 2,
-        shippingCents: 2379,
-        totalCents: v.price * 2 + 2379,
+        shippingCents: 3000,
+        totalCents: v.price * 2 + 3000,
         shipping: res.body.shipping,
       });
 
@@ -371,7 +372,7 @@ describe('Frete por CEP (integração, Melhor Envio e ViaCEP simulados)', () => 
         .set('X-Forwarded-For', nextIp())
         .expect(201);
       expect(mp.createSpy).toHaveBeenLastCalledWith(
-        expect.objectContaining({ orderId: res.body.id, amountCents: v.price * 2 + 2379 }),
+        expect.objectContaining({ orderId: res.body.id, amountCents: v.price * 2 + 3000 }),
       );
     });
 
