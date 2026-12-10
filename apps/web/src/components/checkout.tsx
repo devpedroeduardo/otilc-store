@@ -3,14 +3,24 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { startTransition, useState } from 'react';
-import { checkoutSchema, formatBRL, type OrderDto } from '@otilc/shared';
+import {
+  checkoutSchema,
+  formatBRL,
+  formatDeliveryDays,
+  shippingErrorCodeSchema,
+  type OrderDto,
+} from '@otilc/shared';
 import { useCart } from './cart-context';
 import { ArrowIcon, ClockIcon, ShieldIcon } from './icons';
+import { ShippingPicker, type ShippingSelection } from './shipping-picker';
 import { ViewTransition } from './view-transition';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333';
 
 type FieldErrors = Partial<Record<'name' | 'email' | 'phone', string>>;
+type ShippingErrors = Partial<
+  Record<'cep' | 'option' | 'street' | 'number' | 'district' | 'city' | 'state', string>
+>;
 
 /** `eyeSrc` só vem quando a marca liga o olho vivo; sem ele, o estado vazio fica sem imagem. */
 export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
@@ -20,6 +30,9 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [order, setOrder] = useState<OrderDto | null>(null);
+  const [shipping, setShipping] = useState<ShippingSelection | null>(null);
+  const [shippingErrors, setShippingErrors] = useState<ShippingErrors>({});
+  const [shippingReset, setShippingReset] = useState(0);
 
   if (order) {
     return (
@@ -68,20 +81,38 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
         email: String(form.get('email') ?? ''),
         phone: String(form.get('phone') ?? '').replace(/[^\d+]/g, ''),
       },
+      // Só a referência da cotação e o endereço: o preço do frete a API tira da cotação gravada.
+      shipping: shipping
+        ? { quoteId: shipping.quoteId, optionId: shipping.option.id, address: shipping.address }
+        : { quoteId: '', optionId: '', address: null },
     };
 
     // Mesma validação da API (pacote @otilc/shared): o erro aparece antes de enviar.
     const parsed = checkoutSchema.safeParse(input);
     if (!parsed.success) {
       const next: FieldErrors = {};
+      const nextShipping: ShippingErrors = {};
       for (const issue of parsed.error.issues) {
-        const field = issue.path[1] as keyof FieldErrors;
-        if (issue.path[0] === 'customer' && field && !next[field]) next[field] = issue.message;
+        if (issue.path[0] === 'customer') {
+          const field = issue.path[1] as keyof FieldErrors;
+          if (field && !next[field]) next[field] = issue.message;
+        } else if (issue.path[0] === 'shipping') {
+          const key = issue.path[1] === 'address' ? issue.path[2] : 'option';
+          const field = (key ?? 'option') as keyof ShippingErrors;
+          if (!nextShipping[field]) {
+            nextShipping[field] =
+              issue.path[1] === 'address' || shipping
+                ? issue.message
+                : 'Calcule o frete e escolha uma opção de entrega.';
+          }
+        }
       }
       setErrors(next);
+      setShippingErrors(nextShipping);
       return;
     }
     setErrors({});
+    setShippingErrors({});
     setSending(true);
     try {
       const res = await fetch(`${API_URL}/api/orders`, {
@@ -95,6 +126,10 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
         setOrder(created);
         clear();
         router.push(`/pedido/${created.id}`);
+      } else if (res.status === 409 && shippingErrorCodeSchema.safeParse(body.code).success) {
+        // Cotação vencida ou que não bate mais com o carrinho: a tela recota.
+        setShippingReset((n) => n + 1);
+        setMessage(body.message ?? 'O frete precisa ser calculado de novo.');
       } else if (res.status === 409 || res.status === 422) {
         setMessage(
           `${body.message ?? 'Uma peça do carrinho não está mais disponível.'} Remova a peça e tente de novo.`,
@@ -179,16 +214,47 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
           </div>
         ))}
 
+        <ShippingPicker
+          items={lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity }))}
+          onChange={setShipping}
+          addressErrors={shippingErrors}
+          resetSignal={shippingReset}
+        />
+
         {message && (
           <p className="alert error" role="alert">
             {message}
           </p>
         )}
 
-        <div className="total" style={{ paddingTop: 18, borderTop: '1px solid var(--line)' }}>
-          <span>Subtotal</span>
-          <span>{formatBRL(subtotalCents)}</span>
-        </div>
+        <dl className="sums" style={{ paddingTop: 18, borderTop: '1px solid var(--line)' }}>
+          <div className="total-line">
+            <dt>Subtotal</dt>
+            <dd>{formatBRL(subtotalCents)}</dd>
+          </div>
+          <div className="total-line">
+            <dt>
+              Frete
+              {shipping && (
+                <small className="muted">
+                  {' '}
+                  {shipping.option.serviceName}, {formatDeliveryDays(shipping.option.deliveryDays)}
+                </small>
+              )}
+            </dt>
+            <dd>
+              {shipping
+                ? shipping.option.priceCents === 0
+                  ? 'Grátis'
+                  : formatBRL(shipping.option.priceCents)
+                : 'a calcular'}
+            </dd>
+          </div>
+          <div className="total-line total">
+            <dt>Total</dt>
+            <dd>{formatBRL(subtotalCents + (shipping?.option.priceCents ?? 0))}</dd>
+          </div>
+        </dl>
         <p className="muted" style={{ margin: 0, fontSize: 14 }}>
           O valor final é confirmado pela loja ao criar o pedido.
         </p>
