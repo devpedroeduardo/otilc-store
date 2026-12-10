@@ -6,7 +6,11 @@ const input = {
   brandName: 'OTILC',
   number: 42,
   customerName: 'Ana Souza',
+  subtotalCents: 25980,
+  shippingCents: 0,
   totalCents: 25980,
+  // Pedido anterior ao frete: o e-mail fica igual ao de antes da spec-044.
+  shipping: null,
   items: [
     { productName: 'Camiseta Preta', size: 'M', quantity: 2, unitPriceCents: 9990 },
     { productName: 'Boné Veja Além', size: 'Único', quantity: 1, unitPriceCents: 6000 },
@@ -125,5 +129,45 @@ describe('renderOrderConfirmation (spec-036)', () => {
 
   it('escapeHtml cobre os cinco caracteres especiais', () => {
     expect(escapeHtml(`&<>"'`)).toBe('&amp;&lt;&gt;&quot;&#39;');
+  });
+
+  it('com frete: subtotal, frete com serviço, transportadora e prazo, e total (spec-044)', () => {
+    const { html, text } = renderOrderConfirmation({
+      ...input,
+      subtotalCents: 25980,
+      shippingCents: 2379,
+      totalCents: 28359,
+      shipping: {
+        method: 'carrier',
+        serviceName: 'PAC',
+        carrierName: 'Correios',
+        deliveryDays: 9,
+        pickupAddress: null,
+      },
+    });
+    expect(text).toContain(`Subtotal: ${formatBRL(25980)}`);
+    expect(text).toContain(`Frete: PAC (Correios), até 9 dias úteis: ${formatBRL(2379)}`);
+    expect(text).toContain(`Total: ${formatBRL(28359)}`);
+    expect(html).toContain('Frete: PAC (Correios), até 9 dias úteis');
+    expect(html).toContain(escapeHtml(formatBRL(2379)));
+    expect(html).toContain(escapeHtml(formatBRL(28359)));
+    expect(text).not.toContain('Retire em');
+  });
+
+  it('na retirada: frete grátis e o endereço de retirada escapado (spec-044)', () => {
+    const { html, text } = renderOrderConfirmation({
+      ...input,
+      shipping: {
+        method: 'pickup',
+        serviceName: 'Retirada',
+        carrierName: null,
+        deliveryDays: 1,
+        pickupAddress: 'Rua <Exemplo>, 100',
+      },
+    });
+    expect(text).toContain('Frete: Retirada, até 1 dia útil: grátis');
+    expect(text).toContain('Retire em: Rua <Exemplo>, 100');
+    expect(html).toContain('Retire em: Rua &lt;Exemplo&gt;, 100');
+    expect(html).not.toContain('<Exemplo>');
   });
 });

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { orderStatus, releaseOrder, variantOf } from './support/db';
+import { chooseShipping } from './support/flows';
 
 const SLUG = '05-camiseta-preta';
 
@@ -51,6 +52,7 @@ test('compra: catálogo → categoria → produto → carrinho → pedido com es
   await page.getByLabel('Nome').fill('Ana Souza');
   await page.getByLabel('E-mail').fill('ana@example.com');
   await page.getByLabel('WhatsApp com DDD').fill('(85) 99999-0000');
+  await chooseShipping(page, /Retirada/);
   const created = page.waitForResponse(
     (r) => r.url().endsWith('/api/orders') && r.request().method() === 'POST',
   );

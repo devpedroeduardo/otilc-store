@@ -1,11 +1,15 @@
-import { formatBRL } from '@otilc/shared';
+import { formatBRL, formatDeliveryDays, type OrderShippingDto } from '@otilc/shared';
 
 export interface OrderConfirmationInput {
   /** Nome da marca ativa (spec-038), no topo do HTML. */
   brandName: string;
   number: number;
   customerName: string;
+  subtotalCents: number;
+  shippingCents: number;
   totalCents: number;
+  /** `null` em pedido anterior ao frete (spec-044): o e-mail mostra só o total. */
+  shipping: OrderShippingDto | null;
   items: { productName: string; size: string; quantity: number; unitPriceCents: number }[];
   /** Origem da loja (`WEB_ORIGIN`). */
   storeUrl: string;
@@ -37,6 +41,14 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** "PAC (Correios), até 9 dias úteis" / "Retirada, até 1 dia útil". */
+export function shippingLabel(shipping: OrderShippingDto): string {
+  const service = shipping.carrierName
+    ? `${shipping.serviceName} (${shipping.carrierName})`
+    : shipping.serviceName;
+  return `${service}, ${formatDeliveryDays(shipping.deliveryDays)}`;
+}
+
 const cell = 'padding:8px;border-bottom:1px solid #e5e5e5;text-align:left;';
 const cellRight = 'padding:8px;border-bottom:1px solid #e5e5e5;text-align:right;';
 
@@ -48,6 +60,11 @@ export function renderOrderConfirmation(input: OrderConfirmationInput): Rendered
   const subject = `Pedido nº ${input.number} confirmado`;
   const nextSteps = input.contact ? `${NEXT_STEPS} ${NEXT_STEPS_REPLY}` : NEXT_STEPS;
   const total = formatBRL(input.totalCents);
+  const shipping = input.shipping;
+  const shippingText = shipping
+    ? `${shippingLabel(shipping)}: ${input.shippingCents === 0 ? 'grátis' : formatBRL(input.shippingCents)}`
+    : null;
+  const pickupText = shipping?.pickupAddress ? `Retire em: ${shipping.pickupAddress}` : null;
 
   const rows = input.items
     .map(
@@ -77,9 +94,17 @@ export function renderOrderConfirmation(input: OrderConfirmationInput): Rendered
     `<thead><tr><th style="${cell}">Produto</th><th style="${cell}">Tamanho</th>`,
     `<th style="${cellRight}">Qtd.</th><th style="${cellRight}">Preço</th></tr></thead>`,
     `<tbody>${rows}</tbody>`,
-    `<tfoot><tr><td colspan="3" style="${cell}font-weight:bold;">Total</td>`,
+    '<tfoot>',
+    shipping
+      ? `<tr><td colspan="3" style="${cell}">Subtotal</td>` +
+        `<td style="${cellRight}">${escapeHtml(formatBRL(input.subtotalCents))}</td></tr>` +
+        `<tr><td colspan="3" style="${cell}">Frete: ${escapeHtml(shippingLabel(shipping))}</td>` +
+        `<td style="${cellRight}">${escapeHtml(input.shippingCents === 0 ? 'grátis' : formatBRL(input.shippingCents))}</td></tr>`
+      : '',
+    `<tr><td colspan="3" style="${cell}font-weight:bold;">Total</td>`,
     `<td style="${cellRight}font-weight:bold;">${escapeHtml(total)}</td></tr></tfoot>`,
     '</table>',
+    pickupText ? `<p style="margin:16px 0 0;">${escapeHtml(pickupText)}</p>` : '',
     `<h2 style="margin:24px 0 8px;font-size:16px;">${NEXT_STEPS_TITLE}</h2>`,
     `<p style="margin:0 0 16px;">${escapeHtml(nextSteps)}</p>`,
     `<p style="margin:0;"><a href="${store}" style="color:#111;">Visitar a loja</a></p>`,
@@ -97,7 +122,9 @@ export function renderOrderConfirmation(input: OrderConfirmationInput): Rendered
         `- ${item.productName} (tamanho ${item.size}) · ${item.quantity} × ${formatBRL(item.unitPriceCents)}`,
     ),
     '',
+    ...(shipping ? [`Subtotal: ${formatBRL(input.subtotalCents)}`, `Frete: ${shippingText}`] : []),
     `Total: ${total}`,
+    ...(pickupText ? [pickupText] : []),
     '',
     NEXT_STEPS_TITLE,
     nextSteps,

@@ -16,6 +16,7 @@ import {
   type MercadoPagoMock,
 } from './pix-setup';
 import { resetData, teardownTestApp, type TestContext } from './setup';
+import { withShipping } from './shipping-setup';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const customer = { name: 'Caio Rocha', email: 'caio.rocha@example.com', phone: '+5585999990002' };
@@ -62,7 +63,12 @@ describe('Observabilidade da API (spec-040, integração com Postgres)', () => {
     const res = await http()
       .post('/api/orders')
       .set('X-Forwarded-For', nextIp())
-      .send({ items: [{ variantId: await variantId(), quantity: 1 }], customer })
+      .send(
+        await withShipping(ctx.db, {
+          items: [{ variantId: await variantId(), quantity: 1 }],
+          customer,
+        }),
+      )
       .expect(201);
     const orderId = (res.body as { id: string }).id;
     await http().post(`/api/orders/${orderId}/pix`).set('X-Forwarded-For', nextIp()).expect(201);
@@ -85,7 +91,12 @@ describe('Observabilidade da API (spec-040, integração com Postgres)', () => {
         .set('X-Forwarded-For', nextIp())
         .set('x-correlation-id', 'teste-corr-1')
         .set('User-Agent', 'teste-agente/1.0')
-        .send({ items: [{ variantId: await variantId(), quantity: 1 }], customer })
+        .send(
+          await withShipping(ctx.db, {
+            items: [{ variantId: await variantId(), quantity: 1 }],
+            customer,
+          }),
+        )
         .expect(201);
 
       expect(res.headers['x-request-id']).toBe('teste-corr-1');
@@ -212,10 +223,12 @@ describe('Observabilidade da API (spec-040, integração com Postgres)', () => {
         .set('X-Forwarded-For', nextIp())
         .set('Authorization', `Bearer ${secret.bearer}`)
         .set('Cookie', `admin_session=${secret.session}`)
-        .send({
-          items: [{ variantId: await variantId(), quantity: 1 }],
-          customer: { name: 'Caio', email: secret.email, phone: secret.phone },
-        })
+        .send(
+          await withShipping(ctx.db, {
+            items: [{ variantId: await variantId(), quantity: 1 }],
+            customer: { name: 'Caio', email: secret.email, phone: secret.phone },
+          }),
+        )
         .expect(201);
       await http()
         .get('/api/admin/me')

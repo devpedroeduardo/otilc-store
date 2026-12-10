@@ -120,6 +120,10 @@ Todos os produtos, inclusive `DRAFT`, `RESERVED` e `SOLD_OUT`, do mais novo para
   "condition": null,
   "status": "ACTIVE",
   "featured": true,
+  "weightGrams": 300,
+  "lengthCm": 30,
+  "widthCm": 25,
+  "heightCm": 4,
   "category": { "slug": "camisetas", "name": "Camisetas" },
   "images": [{ "url": "https://…/frente.jpg", "alt": "Camiseta preta, frente" }],
   "variants": [
@@ -142,9 +146,15 @@ Todos os produtos, inclusive `DRAFT`, `RESERVED` e `SOLD_OUT`, do mais novo para
   "condition": null,
   "status": "DRAFT",
   "featured": false,
-  "categorySlug": "camisetas"
+  "categorySlug": "camisetas",
+  "weightGrams": 300,
+  "lengthCm": 30,
+  "widthCm": 25,
+  "heightCm": 4
 }
 ```
+
+Peso e medidas são do produto já embalado e entram na cotação do frete ([frete.md](frete.md)): `weightGrams` inteiro de 1 a 30000, `lengthCm`, `widthCm` e `heightCm` inteiros de 1 a 200, todos obrigatórios no cadastro (`CHECK > 0` no banco). Produtos cadastrados antes da spec-044 ficaram com 300 g e 30 × 25 × 4 cm.
 
 `201` com o `AdminProductDto` criado (sem variações). Erros: `409` slug já usado; `422` `categorySlug` inexistente.
 
@@ -229,7 +239,25 @@ Query: `status` (opcional, um de `PENDING_PAYMENT`, `PAID`, `CANCELED`, `EXPIRED
   "customerName": "Ana Souza",
   "customerEmail": "ana@example.com",
   "customerPhone": "+5585999990000",
-  "totalCents": 25980,
+  "subtotalCents": 25980,
+  "shippingCents": 2379,
+  "totalCents": 28359,
+  "shipping": {
+    "method": "carrier",
+    "serviceName": "PAC",
+    "carrierName": "Correios",
+    "deliveryDays": 9,
+    "pickupAddress": null,
+    "address": {
+      "cep": "00010000",
+      "street": "Rua de Exemplo",
+      "number": "100",
+      "complement": null,
+      "district": "Centro",
+      "city": "Cidade Exemplo",
+      "state": "CE"
+    }
+  },
   "expiresAt": "2026-10-08T12:30:00.000Z",
   "createdAt": "2026-10-08T12:00:00.000Z",
   "items": [
@@ -244,6 +272,8 @@ Query: `status` (opcional, um de `PENDING_PAYMENT`, `PAID`, `CANCELED`, `EXPIRED
   ]
 }
 ```
+
+O frete segue [frete.md](frete.md): `totalCents = subtotalCents + shippingCents`, e `shipping` traz serviço, prazo em dias úteis e o endereço de entrega. Na retirada, `address` é `null` e `pickupAddress` traz o endereço da loja. Pedidos anteriores à spec-044: `subtotalCents = totalCents`, `shippingCents = 0` e `shipping: null`. A listagem (`AdminOrderListItemDto`) continua só com o total.
 
 ### `PATCH /api/admin/orders/:id/status`
 

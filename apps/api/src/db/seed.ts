@@ -18,8 +18,16 @@ interface DropProduct {
   feature?: boolean;
 }
 
+/** Peso e medidas do produto embalado, por categoria (spec-044). */
+interface SeedPackage {
+  weightGrams: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+}
+
 interface SeedData {
-  categories: { id: string; name: string }[];
+  categories: { id: string; name: string; package: SeedPackage }[];
   products: DropProduct[];
   /** Prefixo do SKU. O SKU sai no catálogo, então a demo não pode herdar o da OTILC. */
   skuPrefix: string;
@@ -139,7 +147,7 @@ export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<vo
   const data = seedData[brand];
   await db.transaction(async (tx) => {
     await tx.execute(
-      sql`TRUNCATE order_items, orders, product_images, variants, products, categories RESTART IDENTITY CASCADE`,
+      sql`TRUNCATE order_items, orders, shipping_quotes, product_images, variants, products, categories RESTART IDENTITY CASCADE`,
     );
 
     const cats = await tx
@@ -147,11 +155,13 @@ export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<vo
       .values(data.categories.map((c, i) => ({ slug: c.id, name: c.name, position: i })))
       .returning();
     const catId = new Map(cats.map((c) => [c.slug, c.id]));
+    const packages = new Map(data.categories.map((c) => [c.id, c.package]));
 
     const base = Date.now();
     for (const [i, p] of data.products.entries()) {
       const categoryId = catId.get(p.cat);
-      if (!categoryId) throw new Error(`Categoria desconhecida: ${p.cat}`);
+      const pack = packages.get(p.cat);
+      if (!categoryId || !pack) throw new Error(`Categoria desconhecida: ${p.cat}`);
 
       const [product] = await tx
         .insert(products)
@@ -163,6 +173,7 @@ export async function seed(db: Database, brand: BrandSlug = 'otilc'): Promise<vo
           priceCents: toCents(p.price),
           condition: p.cond === null ? null : p.cond.toFixed(1),
           featured: Boolean(p.feature),
+          ...pack,
           categoryId,
           // Mantém a ordem do drop na ordenação por novidade.
           createdAt: new Date(base - i * 1000),

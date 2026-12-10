@@ -24,6 +24,7 @@ import {
   type MercadoPagoMock,
 } from './pix-setup';
 import { resetData, teardownTestApp, type TestContext } from './setup';
+import { withShipping } from './shipping-setup';
 
 const WEB_ORIGIN = 'http://localhost:3000';
 const PASSWORD = randomBytes(24).toString('base64url');
@@ -93,7 +94,7 @@ describe('Admin: painel de alertas de pagamento (integração com Postgres)', ()
     const res = await http()
       .post('/api/orders')
       .set('X-Forwarded-For', nextIp())
-      .send({ items: [{ variantId, quantity: 1 }], customer })
+      .send(await withShipping(ctx.db, { items: [{ variantId, quantity: 1 }], customer }))
       .expect(201);
     const orderId = (res.body as { id: string }).id;
     await http().post(`/api/orders/${orderId}/pix`).set('X-Forwarded-For', nextIp()).expect(201);

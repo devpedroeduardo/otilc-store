@@ -4,6 +4,7 @@ import request from 'supertest';
 import { orderItems, orders, variants } from '../src/db/schema';
 import { OrdersService } from '../src/orders/orders.service';
 import { resetData, setupTestApp, teardownTestApp, type TestContext } from './setup';
+import { withShipping } from './shipping-setup';
 
 const customer = { name: 'Ana Souza', email: 'ana@example.com', phone: '+5585999990000' };
 
@@ -36,11 +37,14 @@ describe('Pedidos e reserva de estoque (integração com Postgres)', () => {
   // O limite de pedidos é por IP e vive enquanto o app vive: os testes longos usam um IP por pedido.
   let ipCounter = 0;
   const nextIp = () => `10.8.${Math.floor(ipCounter / 250)}.${(ipCounter++ % 250) + 1}`;
-  const postOrder = (items: { variantId: string; quantity: number }[]) =>
-    http().post('/api/orders').set('X-Forwarded-For', nextIp()).send({ items, customer });
+  type Items = { variantId: string; quantity: number }[];
+  // A cotação (spec-044) é gravada antes: o POST sai na hora, sem mudar o tempo das corridas.
+  const orderBody = (items: Items) => withShipping(ctx.db, { items, customer });
+  const postOrder = (body: Awaited<ReturnType<typeof orderBody>>) =>
+    http().post('/api/orders').set('X-Forwarded-For', nextIp()).send(body);
 
-  async function placeOrder(items: { variantId: string; quantity: number }[]): Promise<string> {
-    const res = await postOrder(items).expect(201);
+  async function placeOrder(items: Items): Promise<string> {
+    const res = await postOrder(await orderBody(items)).expect(201);
     return res.body.id;
   }
 
@@ -61,7 +65,13 @@ describe('Pedidos e reserva de estoque (integração com Postgres)', () => {
 
     const res = await http()
       .post('/api/orders')
-      .send({ items: [{ variantId, quantity: 1, priceCents: 1 }], customer, totalCents: 1 })
+      .send(
+        await withShipping(ctx.db, {
+          items: [{ variantId, quantity: 1, priceCents: 1 }],
+          customer,
+          totalCents: 1,
+        }),
+      )
       .expect(201);
 
     expect(res.body).toMatchObject({ status: 'PENDING_PAYMENT', totalCents: 70000 });
@@ -74,13 +84,14 @@ describe('Pedidos e reserva de estoque (integração com Postgres)', () => {
 
   it('não vende a mesma peça duas vezes com 10 compras simultâneas', async () => {
     const variantId = await variantOf('05-camiseta-preta');
+    const body = await withShipping(ctx.db, { items: [{ variantId, quantity: 1 }], customer });
 
     const attempts = await Promise.all(
       Array.from({ length: 10 }, (_, i) =>
         http()
           .post('/api/orders')
           .set('X-Forwarded-For', `10.0.0.${i + 1}`)
-          .send({ items: [{ variantId, quantity: 1 }], customer }),
+          .send(body),
       ),
     );
 
@@ -98,13 +109,15 @@ describe('Pedidos e reserva de estoque (integração com Postgres)', () => {
 
     await http()
       .post('/api/orders')
-      .send({
-        items: [
-          { variantId: a, quantity: 1 },
-          { variantId: b, quantity: 2 },
-        ],
-        customer,
-      })
+      .send(
+        await withShipping(ctx.db, {
+          items: [
+            { variantId: a, quantity: 1 },
+            { variantId: b, quantity: 2 },
+          ],
+          customer,
+        }),
+      )
       .expect(409);
 
     const rows = await ctx.db.select().from(variants);
@@ -114,10 +127,12 @@ describe('Pedidos e reserva de estoque (integração com Postgres)', () => {
   it('recusa variação inexistente e dados inválidos', async () => {
     await http()
       .post('/api/orders')
-      .send({
-        items: [{ variantId: '00000000-0000-4000-8000-000000000000', quantity: 1 }],
-        customer,
-      })
+      .send(
+        await withShipping(ctx.db, {
+          items: [{ variantId: '00000000-0000-4000-8000-000000000000', quantity: 1 }],
+          customer,
+        }),
+      )
       .expect(422);
 
     const res = await http()
@@ -133,7 +148,7 @@ describe('Pedidos e reserva de estoque (integração com Postgres)', () => {
     const variantId = await variantOf('14-bone-branco');
     const created = await http()
       .post('/api/orders')
-      .send({ items: [{ variantId, quantity: 1 }], customer })
+      .send(await withShipping(ctx.db, { items: [{ variantId, quantity: 1 }], customer }))
       .expect(201);
 
     const service = ctx.app.get(OrdersService);
@@ -197,13 +212,11 @@ describe('Pedidos e reserva de estoque (integração com Postgres)', () => {
       const second = await placeOrder([{ variantId: low, quantity: 1 }]);
       await expireNow([first, second]);
 
-      const [job, checkout] = await Promise.allSettled([
-        service.releaseExpired(),
-        postOrder([
-          { variantId: low, quantity: 1 },
-          { variantId: high, quantity: 1 },
-        ]),
+      const body = await orderBody([
+        { variantId: low, quantity: 1 },
+        { variantId: high, quantity: 1 },
       ]);
+      const [job, checkout] = await Promise.allSettled([service.releaseExpired(), postOrder(body)]);
 
       if (job.status === 'rejected') {
         failures.push(`rodada ${round}: job falhou (${pgCode(job.reason) ?? String(job.reason)})`);
