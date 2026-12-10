@@ -61,7 +61,7 @@ Decisões:
 - `apps/api/test/**` (novos testes e setup do provider fake; os testes existentes só podem ganhar casos, nunca perder ou afrouxar)
 - `apps/api/.env.example` (nomes das vars novas com valores fictícios; `MELHOR_ENVIO_TOKEN` vazio)
 - `apps/web/src/**` (componentes de frete, checkout, carrinho, pedido, admin, `lib/`)
-- `e2e/**`
+- `e2e/**` e `playwright.config.ts` (só para subir um stub HTTP local do Melhor Envio e do ViaCEP e apontar `MELHOR_ENVIO_API_URL` e `VIACEP_API_URL` para ele)
 - `docs/api/**`, `README.md` (Roadmap e uma seção curta de configuração do frete), `docs/deploy-vps.md` e `infra/vps/stores/example.env` (só as vars novas, valores fictícios)
 - `docs/agents/scorecard.md`: linha da spec-043, em commit separado
 - `specs/044-frete-cep.md`

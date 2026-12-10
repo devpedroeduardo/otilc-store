@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { releaseOrder } from './support/db';
-import { loginAs } from './support/flows';
+import { chooseShipping, loginAs } from './support/flows';
 
 // Loja Demo (STORE_BRAND=demo): nenhuma tela mostra a OTILC. Só roda com a marca demo.
 // Todas as regex são literais (o Semgrep do CI barra `new RegExp` com variável).
@@ -113,6 +113,7 @@ test('demo: loja com marca própria, do catálogo ao pedido', async ({ page }) =
   await page.getByLabel('Nome').fill('Ana Souza');
   await page.getByLabel('E-mail').fill('ana@example.com');
   await page.getByLabel('WhatsApp com DDD').fill('(85) 99999-0000');
+  await chooseShipping(page, /Retirada/);
   const created = page.waitForResponse(
     (r) => r.url().endsWith('/api/orders') && r.request().method() === 'POST',
   );

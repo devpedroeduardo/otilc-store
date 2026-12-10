@@ -4,6 +4,8 @@
  */
 export const API_PORT = Number(process.env.E2E_API_PORT ?? 3336);
 export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3006);
+export const STUB_PORT = Number(process.env.E2E_STUB_PORT ?? 3337);
+export const STUB_URL = `http://127.0.0.1:${STUB_PORT}`;
 export const API_URL = `http://localhost:${API_PORT}`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 
@@ -38,3 +40,7 @@ export function adminCredentials(role: 'OWNER' | 'STAFF'): { email: string; pass
   if (!email || !password) throw new Error('Admin de teste ausente: o globalSetup não rodou.');
   return { email, password };
 }
+
+/** CEPs que o stub do frete trata de forma especial (e2e/support/stub-server.ts). */
+export const FAIL_CEP = '69900000';
+export const UNKNOWN_CEP = '62999999';
