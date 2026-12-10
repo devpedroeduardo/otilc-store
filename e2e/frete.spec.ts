@@ -58,10 +58,10 @@ test('frete: compra com transportadora, endereço autopreenchido e total com fre
   await expect(page.getByRole('radio', { name: /SEDEX/ })).toBeVisible();
 
   // O ViaCEP (pelo stub) preenche o endereço; o número o cliente digita.
-  await expect(page.getByLabel('Rua')).toHaveValue('Rua de Exemplo');
-  await expect(page.getByLabel('Cidade')).toHaveValue('Cidade Exemplo');
-  await expect(page.getByLabel('UF')).toHaveValue('CE');
-  await page.getByLabel('Número').fill('100');
+  await expect(page.getByLabel('Rua', { exact: true })).toHaveValue('Rua de Exemplo');
+  await expect(page.getByLabel('Cidade', { exact: true })).toHaveValue('Cidade Exemplo');
+  await expect(page.getByLabel('UF', { exact: true })).toHaveValue('CE');
+  await page.getByLabel('Número', { exact: true }).fill('100');
 
   await expect(page.getByText('R$ 23,79').first()).toBeVisible();
   const total = page.locator('.total-line.total');
@@ -93,8 +93,8 @@ test('frete: compra com retirada não pede endereço', async ({ page }) => {
   await addToCart(page, /dnwr/);
   await fillCustomer(page);
   await chooseShipping(page, /Retirada/);
-  await expect(page.getByRole('radio', { name: /Retirada/ })).toContainText('Grátis');
-  await expect(page.getByLabel('Rua')).toHaveCount(0);
+  await expect(page.locator('.shipping-option', { hasText: 'Retirada' })).toContainText('Grátis');
+  await expect(page.getByLabel('Rua', { exact: true })).toHaveCount(0);
 
   const created = orderResponse(page);
   await page.getByRole('button', { name: 'Finalizar pedido' }).click();
@@ -118,7 +118,9 @@ test('frete: entrega local só para CEP da faixa e endereço manual quando o CEP
   await addToCart(page, /Celtics/);
 
   await chooseShipping(page, /Entrega local/, '62010-000');
-  await expect(page.getByRole('radio', { name: /Entrega local/ })).toContainText('R$ 10,00');
+  await expect(page.locator('.shipping-option', { hasText: 'Entrega local' })).toContainText(
+    'R$ 10,00',
+  );
 
   // Fora da faixa de Sobral não há entrega local; a retirada continua valendo.
   await page.getByLabel('CEP de entrega').fill('01001-000');
@@ -131,8 +133,8 @@ test('frete: entrega local só para CEP da faixa e endereço manual quando o CEP
   await page.getByRole('button', { name: 'Calcular frete' }).click();
   await page.getByRole('radio', { name: /SEDEX/ }).check();
   await expect(page.getByText('Não achamos o endereço pelo CEP. Preencha à mão.')).toBeVisible();
-  await page.getByLabel('Rua').fill('Rua Digitada');
-  await expect(page.getByLabel('Rua')).toHaveValue('Rua Digitada');
+  await page.getByLabel('Rua', { exact: true }).fill('Rua Digitada');
+  await expect(page.getByLabel('Rua', { exact: true })).toHaveValue('Rua Digitada');
 });
 
 test('frete: falha da cotação mostra o aviso, as opções locais e o botão de tentar de novo', async ({

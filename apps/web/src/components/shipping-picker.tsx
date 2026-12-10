@@ -43,8 +43,6 @@ const ADDRESS_FIELDS = [
 
 type Props = {
   items: { variantId: string; quantity: number }[];
-  /** No checkout o frete é obrigatório; sem ele, o componente só mostra as opções (simulação). */
-  required?: boolean;
   onChange: (selection: ShippingSelection | null) => void;
   /** Erros de validação do endereço vindos do checkout, por campo. */
   addressErrors?: Partial<Record<keyof AddressDraft | 'cep' | 'option', string>>;
@@ -52,13 +50,7 @@ type Props = {
   resetSignal?: number;
 };
 
-export function ShippingPicker({
-  items,
-  required = true,
-  onChange,
-  addressErrors = {},
-  resetSignal = 0,
-}: Props) {
+export function ShippingPicker({ items, onChange, addressErrors = {}, resetSignal = 0 }: Props) {
   const [cepInput, setCepInput] = useState('');
   const [quote, setQuote] = useState<ShippingQuoteDto | null>(null);
   const [optionId, setOptionId] = useState<string | null>(null);
@@ -195,9 +187,6 @@ export function ShippingPicker({
           </button>
         </div>
         {addressErrors.cep && <span className="error">{addressErrors.cep}</span>}
-        {!required && !quote && (
-          <span className="hint">Opcional: veja o valor e o prazo antes de finalizar.</span>
-        )}
       </div>
 
       {message && (
