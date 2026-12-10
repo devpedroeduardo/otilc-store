@@ -308,6 +308,7 @@ describe('loadEnv', () => {
     const token = `teste-${randomBytes(24).toString('hex')}`;
     const carrier = {
       MELHOR_ENVIO_TOKEN: token,
+      MELHOR_ENVIO_API_URL: 'https://sandbox.melhorenvio.com.br',
       MELHOR_ENVIO_USER_AGENT: 'Loja Exemplo (frete@example.com)',
       SHIPPING_ORIGIN_CEP: '01001-000',
     };
@@ -323,7 +324,7 @@ describe('loadEnv', () => {
       });
     });
 
-    it('com token: URL do sandbox por padrão, CEP de origem sem hífen e serviços 1,2,3', () => {
+    it('com token: URL da env, CEP de origem sem hífen e serviços 1,2,3', () => {
       const config = shippingConfig(loadEnv({ DATABASE_URL, ...carrier }));
       expect(config.carrier).toEqual({
         token,
@@ -348,8 +349,12 @@ describe('loadEnv', () => {
       expect(config.viaCepUrl).toBe('http://127.0.0.1:3337');
     });
 
-    it('token sem User-Agent ou sem CEP de origem não sobe, e a mensagem não traz o token', () => {
-      for (const key of ['MELHOR_ENVIO_USER_AGENT', 'SHIPPING_ORIGIN_CEP'] as const) {
+    it('token sem URL, sem User-Agent ou sem CEP de origem não sobe, e a mensagem não traz o token', () => {
+      for (const key of [
+        'MELHOR_ENVIO_API_URL',
+        'MELHOR_ENVIO_USER_AGENT',
+        'SHIPPING_ORIGIN_CEP',
+      ] as const) {
         let message = '';
         try {
           loadEnv({ DATABASE_URL, ...carrier, [key]: '' });
@@ -397,8 +402,17 @@ describe('loadEnv', () => {
       expect(() => loadEnv({ ...prod, VIACEP_API_URL: 'http://127.0.0.1:3337' })).toThrow(
         'VIACEP_API_URL: Precisa ser https em produção.',
       );
-      // Sem token a produção sobe: a loja fica só com as opções locais.
+      // Sem token (e sem URL) a produção sobe: a loja fica só com as opções locais.
       expect(shippingConfig(loadEnv(prod)).carrier).toBeNull();
+      // Token de produção sem URL não cai no sandbox: o boot falha.
+      expect(() => loadEnv({ ...prod, ...carrier, MELHOR_ENVIO_API_URL: '' })).toThrow(
+        'MELHOR_ENVIO_API_URL: Obrigatória com MELHOR_ENVIO_TOKEN.',
+      );
+      expect(
+        shippingConfig(
+          loadEnv({ ...prod, ...carrier, MELHOR_ENVIO_API_URL: 'https://melhorenvio.com.br' }),
+        ).carrier?.apiUrl,
+      ).toBe('https://melhorenvio.com.br');
     });
 
     it('retirada e entrega local ligadas pela env', () => {

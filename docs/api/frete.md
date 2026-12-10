@@ -33,22 +33,22 @@ A cotação usa `POST {MELHOR_ENVIO_API_URL}/api/v2/me/shipment/calculate` ([ref
 
 ### Configuração
 
-| Variável                     | Padrão                               | Uso                                                                                                                      |
-| ---------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `MELHOR_ENVIO_TOKEN`         | vazio                                | Token do Melhor Envio. Vazio: sem transportadoras.                                                                       |
-| `MELHOR_ENVIO_API_URL`       | `https://sandbox.melhorenvio.com.br` | Base da API. Produção: `https://melhorenvio.com.br`. Em produção precisa ser `https`.                                    |
-| `MELHOR_ENVIO_USER_AGENT`    | —                                    | Obrigatória com token. Nome da loja e e-mail de contato técnico, ex.: `Loja Exemplo (frete@example.com)`.                |
-| `SHIPPING_ORIGIN_CEP`        | —                                    | Obrigatória com token. CEP de onde a loja posta.                                                                         |
-| `SHIPPING_CARRIER_SERVICES`  | `1,2,3`                              | Ids dos serviços do Melhor Envio aceitos (1 PAC, 2 SEDEX, 3 Jadlog .Package).                                            |
-| `SHIPPING_HANDLING_DAYS`     | `2`                                  | Dias úteis de preparo somados ao prazo da transportadora.                                                                |
-| `SHIPPING_PICKUP_ADDRESS`    | vazio                                | Endereço de retirada, como deve aparecer para o cliente. Vazio: sem retirada.                                            |
-| `SHIPPING_PICKUP_DAYS`       | `1`                                  | Prazo da retirada em dias úteis.                                                                                         |
-| `SHIPPING_LOCAL_CEP_RANGES`  | vazio                                | Faixas de CEP da entrega local, `inicio-fim` separadas por vírgula (ex.: `00000000-00999999`). Vazio: sem entrega local. |
-| `SHIPPING_LOCAL_PRICE_CENTS` | —                                    | Obrigatória com faixas. Preço da entrega local em centavos.                                                              |
-| `SHIPPING_LOCAL_DAYS`        | —                                    | Obrigatória com faixas. Prazo da entrega local em dias úteis.                                                            |
-| `VIACEP_API_URL`             | `https://viacep.com.br`              | Base do ViaCEP. Em produção precisa ser `https`.                                                                         |
+| Variável                     | Padrão                  | Uso                                                                                                                                                        |
+| ---------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MELHOR_ENVIO_TOKEN`         | vazio                   | Token do Melhor Envio. Vazio: sem transportadoras.                                                                                                         |
+| `MELHOR_ENVIO_API_URL`       | —                       | Obrigatória com token, sem padrão. Sandbox: `https://sandbox.melhorenvio.com.br`; produção: `https://melhorenvio.com.br`. Em produção precisa ser `https`. |
+| `MELHOR_ENVIO_USER_AGENT`    | —                       | Obrigatória com token. Nome da loja e e-mail de contato técnico, ex.: `Loja Exemplo (frete@example.com)`.                                                  |
+| `SHIPPING_ORIGIN_CEP`        | —                       | Obrigatória com token. CEP de onde a loja posta.                                                                                                           |
+| `SHIPPING_CARRIER_SERVICES`  | `1,2,3`                 | Ids dos serviços do Melhor Envio aceitos (1 PAC, 2 SEDEX, 3 Jadlog .Package).                                                                              |
+| `SHIPPING_HANDLING_DAYS`     | `2`                     | Dias úteis de preparo somados ao prazo da transportadora.                                                                                                  |
+| `SHIPPING_PICKUP_ADDRESS`    | vazio                   | Endereço de retirada, como deve aparecer para o cliente. Vazio: sem retirada.                                                                              |
+| `SHIPPING_PICKUP_DAYS`       | `1`                     | Prazo da retirada em dias úteis.                                                                                                                           |
+| `SHIPPING_LOCAL_CEP_RANGES`  | vazio                   | Faixas de CEP da entrega local, `inicio-fim` separadas por vírgula (ex.: `00000000-00999999`). Vazio: sem entrega local.                                   |
+| `SHIPPING_LOCAL_PRICE_CENTS` | —                       | Obrigatória com faixas. Preço da entrega local em centavos.                                                                                                |
+| `SHIPPING_LOCAL_DAYS`        | —                       | Obrigatória com faixas. Prazo da entrega local em dias úteis.                                                                                              |
+| `VIACEP_API_URL`             | `https://viacep.com.br` | Base do ViaCEP. Em produção precisa ser `https`.                                                                                                           |
 
-A API não sobe com uma configuração incompleta (token sem `SHIPPING_ORIGIN_CEP` ou sem `MELHOR_ENVIO_USER_AGENT`, faixas sem preço ou prazo, faixa com início maior que o fim). Os valores acima são exemplos; os reais ficam no `.env` de cada loja.
+A API não sobe com uma configuração incompleta (token sem `MELHOR_ENVIO_API_URL`, sem `SHIPPING_ORIGIN_CEP` ou sem `MELHOR_ENVIO_USER_AGENT`, faixas sem preço ou prazo, faixa com início maior que o fim). Os valores acima são exemplos; os reais ficam no `.env` de cada loja.
 
 ## Endpoints
 

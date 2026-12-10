@@ -106,7 +106,7 @@ function toReais(cents: number): number {
 
 /**
  * Cliente da cotação do Melhor Envio com `fetch` nativo. Timeout de 10 s e sem retry: a loja
- * mostra "tente de novo" e o cliente recota. A URL base vem de `MELHOR_ENVIO_API_URL` (sandbox,
+ * mostra "tente de novo" e o cliente recota. A URL base vem de `MELHOR_ENVIO_API_URL`, obrigatória com o token (sandbox,
  * produção ou o stub local dos testes no navegador).
  */
 export class MelhorEnvioClient implements CarrierQuoteProvider {

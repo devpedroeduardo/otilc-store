@@ -104,10 +104,8 @@ const envSchema = z
     // Frete (spec-044, docs/api/frete.md). Sem token, nada de transportadora: só as opções locais.
     // O token real é do Pedro e só vai no .env da loja.
     MELHOR_ENVIO_TOKEN: z.preprocess(blankAsMissing, z.string().min(8).max(4000).optional()),
-    MELHOR_ENVIO_API_URL: z.preprocess(
-      blankAsMissing,
-      baseUrlSchema.default('https://sandbox.melhorenvio.com.br'),
-    ),
+    // Sem padrão: um token de produção apontado para o sandbox cotaria errado sem avisar.
+    MELHOR_ENVIO_API_URL: z.preprocess(blankAsMissing, baseUrlSchema.optional()),
     // A documentação do Melhor Envio exige nome da aplicação e e-mail de contato técnico.
     MELHOR_ENVIO_USER_AGENT: z.preprocess(
       blankAsMissing,
@@ -182,7 +180,11 @@ const envSchema = z
       }
     }
     if (env.MELHOR_ENVIO_TOKEN) {
-      for (const key of ['MELHOR_ENVIO_USER_AGENT', 'SHIPPING_ORIGIN_CEP'] as const) {
+      for (const key of [
+        'MELHOR_ENVIO_API_URL',
+        'MELHOR_ENVIO_USER_AGENT',
+        'SHIPPING_ORIGIN_CEP',
+      ] as const) {
         if (!env[key])
           ctx.addIssue({
             code: 'custom',
@@ -223,7 +225,8 @@ const envSchema = z
         message: 'Obrigatória em produção (ou DATABASE_SSL=disable, só na rede Docker do VPS).',
       });
     for (const key of ['MELHOR_ENVIO_API_URL', 'VIACEP_API_URL'] as const) {
-      if (!env[key].startsWith('https://'))
+      const url = env[key];
+      if (url && !url.startsWith('https://'))
         ctx.addIssue({ code: 'custom', path: [key], message: 'Precisa ser https em produção.' });
     }
     // O padrão (http://localhost:3000) não serve em produção. CORS e a checagem de Origin do admin
@@ -297,6 +300,7 @@ export interface ShippingConfig {
 
 export function shippingConfig(env: Env): ShippingConfig {
   const token = env.MELHOR_ENVIO_TOKEN;
+  const apiUrl = env.MELHOR_ENVIO_API_URL;
   const userAgent = env.MELHOR_ENVIO_USER_AGENT;
   const originCep = env.SHIPPING_ORIGIN_CEP;
   const ranges = env.SHIPPING_LOCAL_CEP_RANGES;
@@ -306,10 +310,10 @@ export function shippingConfig(env: Env): ShippingConfig {
     handlingDays: env.SHIPPING_HANDLING_DAYS,
     viaCepUrl: env.VIACEP_API_URL,
     carrier:
-      token && userAgent && originCep
+      token && apiUrl && userAgent && originCep
         ? {
             token,
-            apiUrl: env.MELHOR_ENVIO_API_URL,
+            apiUrl,
             userAgent,
             originCep,
             services: env.SHIPPING_CARRIER_SERVICES,
