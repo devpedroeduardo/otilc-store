@@ -64,6 +64,7 @@ Decisões:
 - `e2e/**` e `playwright.config.ts` (só para subir um stub HTTP local do Melhor Envio e do ViaCEP e apontar `MELHOR_ENVIO_API_URL` e `VIACEP_API_URL` para ele)
 - `docs/api/**`, `README.md` (Roadmap e uma seção curta de configuração do frete), `docs/deploy-vps.md` e `infra/vps/stores/example.env` (só as vars novas, valores fictícios)
 - `docs/agents/scorecard.md`: linha da spec-043, em commit separado
+- `infra/vps/loja.compose.yml`: só as vars de frete no `x-api-env`, repassadas do `stores/<slug>.env` sem valor (liberado pela Bússola)
 - `specs/044-frete-cep.md`
 
 Precisou mexer em `pix.service.ts`, `payment-transition.service.ts`, workflows, Dockerfiles ou outro caminho? Pare e fale com a Bússola.
