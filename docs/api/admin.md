@@ -249,7 +249,7 @@ Query: `status` (opcional, um de `PENDING_PAYMENT`, `PAID`, `CANCELED`, `EXPIRED
     "deliveryDays": 9,
     "pickupAddress": null,
     "address": {
-      "cep": "62010000",
+      "cep": "00010000",
       "street": "Rua de Exemplo",
       "number": "100",
       "complement": null,

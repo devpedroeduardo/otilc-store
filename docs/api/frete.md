@@ -8,7 +8,7 @@ Schemas e DTOs citados aqui estão em [`packages/shared/src/shipping.ts`](../../
 - O preço do frete nunca vem do navegador. A API grava cada cotação em `shipping_quotes` e o checkout manda só o id da cotação e o id da opção. O pedido copia preço, serviço e prazo da cotação gravada.
 - `totalCents = subtotalCents + shippingCents`, em centavos inteiros, com `CHECK` no banco. O Pix cobra `totalCents` ([pagamentos.md](pagamentos.md)), então o frete entra na cobrança sem mudança no Pix nem na conciliação.
 - A criação do pedido não chama nenhum serviço externo. A cotação é conferida no banco antes da transação que reserva o estoque; se ela não servir, a resposta é `409` e nenhum estoque é reservado.
-- CEP entra com ou sem hífen (`62010-000` ou `62010000`) e a API devolve sempre os 8 dígitos sem hífen. CEP fora desse formato: `400` com `CEP inválido.`.
+- CEP entra com ou sem hífen (`00010-000` ou `00010000`) e a API devolve sempre os 8 dígitos sem hífen. CEP fora desse formato: `400` com `CEP inválido.`.
 - Logs nunca registram o token do Melhor Envio nem o endereço do cliente. Uma falha da cotação gera um aviso com o motivo (tempo esgotado, status HTTP, resposta inválida) e o CEP de destino.
 - Campos desconhecidos no corpo são descartados. Erro de validação no formato do `ZodValidationPipe` (`400`, `message: "Dados inválidos."` e a lista `errors`).
 
@@ -43,7 +43,7 @@ A cotação usa `POST {MELHOR_ENVIO_API_URL}/api/v2/me/shipment/calculate` ([ref
 | `SHIPPING_HANDLING_DAYS`     | `2`                                  | Dias úteis de preparo somados ao prazo da transportadora.                                                                |
 | `SHIPPING_PICKUP_ADDRESS`    | vazio                                | Endereço de retirada, como deve aparecer para o cliente. Vazio: sem retirada.                                            |
 | `SHIPPING_PICKUP_DAYS`       | `1`                                  | Prazo da retirada em dias úteis.                                                                                         |
-| `SHIPPING_LOCAL_CEP_RANGES`  | vazio                                | Faixas de CEP da entrega local, `inicio-fim` separadas por vírgula (ex.: `62000000-62099999`). Vazio: sem entrega local. |
+| `SHIPPING_LOCAL_CEP_RANGES`  | vazio                                | Faixas de CEP da entrega local, `inicio-fim` separadas por vírgula (ex.: `00000000-00999999`). Vazio: sem entrega local. |
 | `SHIPPING_LOCAL_PRICE_CENTS` | —                                    | Obrigatória com faixas. Preço da entrega local em centavos.                                                              |
 | `SHIPPING_LOCAL_DAYS`        | —                                    | Obrigatória com faixas. Prazo da entrega local em dias úteis.                                                            |
 | `VIACEP_API_URL`             | `https://viacep.com.br`              | Base do ViaCEP. Em produção precisa ser `https`.                                                                         |
@@ -64,7 +64,7 @@ Limites por IP: 20 cotações por minuto, 20 consultas de CEP por minuto e 10 pe
 ### `POST /api/shipping/quotes` — cotação
 
 ```json
-{ "cep": "62010-000", "items": [{ "variantId": "9a2d…", "quantity": 2 }] }
+{ "cep": "00010-000", "items": [{ "variantId": "9a2d…", "quantity": 2 }] }
 ```
 
 Os itens têm as mesmas regras do checkout (1 a 30 linhas, quantidade de 1 a 10); itens repetidos são somados. Preço, peso e medidas vêm do banco. Variação inexistente ou de produto que não está `ACTIVE`: `422` com `Um dos produtos do carrinho não está mais disponível.`. O estoque não é conferido nem reservado aqui.
@@ -74,7 +74,7 @@ Os itens têm as mesmas regras do checkout (1 a 30 linhas, quantidade de 1 a 10)
 ```json
 {
   "quoteId": "5d0c7a8e-3f1b-4a2c-9d4e-6b7f8a9c0d1e",
-  "cep": "62010000",
+  "cep": "00010000",
   "expiresAt": "2026-12-10T15:30:00.000Z",
   "options": [
     {
@@ -119,7 +119,7 @@ Consulta o ViaCEP (`GET {VIACEP_API_URL}/ws/<cep>/json/`, tempo limite de 10 s, 
 
 ```json
 {
-  "cep": "62010000",
+  "cep": "00010000",
   "found": true,
   "street": "Rua de Exemplo",
   "district": "Centro",
@@ -140,7 +140,7 @@ CEP inexistente (o ViaCEP devolve `erro`), falha do ViaCEP ou resposta inválida
     "quoteId": "5d0c7a8e-3f1b-4a2c-9d4e-6b7f8a9c0d1e",
     "optionId": "carrier:1",
     "address": {
-      "cep": "62010-000",
+      "cep": "00010-000",
       "street": "Rua de Exemplo",
       "number": "100",
       "complement": "Apto 2",
