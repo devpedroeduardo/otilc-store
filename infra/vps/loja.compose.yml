@@ -1,0 +1,136 @@
+# Uma loja do VPS (spec-043): um projeto compose por loja, lido de stores/<slug>.env. Use sempre
+# pelo scripts/vps/loja.sh <slug> <comando>, que passa o arquivo e o nome do projeto.
+# Nada aqui publica porta: o Caddy da infraestrutura chega na api e na web pela rede `lojas`,
+# pelos apelidos loja-<slug>-api e loja-<slug>-web, únicos por loja.
+name: loja-${LOJA_SLUG:?Use scripts/vps/loja.sh <slug>}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+# Só o que a API e o migrator leem. A web não recebe banco nem segredo.
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: ${DATABASE_URL:?}
+  DATABASE_SSL: ${DATABASE_SSL:?}
+  STORE_BRAND: ${STORE_BRAND:?}
+  WEB_ORIGIN: https://${LOJA_HOST:?}
+  PORT: '3333'
+  ORDER_HOLD_MINUTES: ${ORDER_HOLD_MINUTES:-30}
+  MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}
+  MP_WEBHOOK_SECRET: ${MP_WEBHOOK_SECRET:-}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-log}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-}
+  EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+
+x-hardening: &hardening
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+
+services:
+  # Roda só por `run --rm migrate` (loja.sh up, update e migrate), antes de trocar a api.
+  migrate:
+    image: ${LOJA_IMAGEM_API:?}:${LOJA_TAG:?}
+    profiles: [ferramentas]
+    command: ['node', '/repo/apps/api/dist/db/migrate.js']
+    environment: *api-env
+    restart: 'no'
+    networks: [lojas]
+    <<: *hardening
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.50'
+    logging: *logging
+
+  # Catálogo da Loja Demo (loja.sh <slug> seed). APAGA catálogo e pedidos. O guard da seed
+  # (apps/api/src/db/seed.ts) só aceita banco remoto com STORE_BRAND=demo, SEED_REMOTE_TARGET
+  # digitado pelo operador e DATABASE_SSL=disable: no VPS, a seed só roda na demo.
+  seed:
+    image: ${LOJA_IMAGEM_SEED:?}:${LOJA_TAG:?}
+    profiles: [ferramentas]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?}
+      DATABASE_SSL: ${DATABASE_SSL:?}
+      STORE_BRAND: ${STORE_BRAND:?}
+      SEED_REMOTE_TARGET: ${SEED_REMOTE_TARGET:-}
+    restart: 'no'
+    networks: [lojas]
+    <<: *hardening
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: '0.50'
+    logging: *logging
+
+  api:
+    image: ${LOJA_IMAGEM_API:?}:${LOJA_TAG:?}
+    restart: unless-stopped
+    environment:
+      <<: *api-env
+      # Commit da imagem: vira o `release` do Sentry, como o RENDER_GIT_COMMIT no Render.
+      RENDER_GIT_COMMIT: ${LOJA_TAG:?}
+    networks:
+      lojas:
+        aliases: ['loja-${LOJA_SLUG}-api']
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3333/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    <<: *hardening
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: '0.75'
+    logging: *logging
+
+  web:
+    # Uma imagem por loja: marca, NEXT_PUBLIC_API_URL e API_URL entram no build (release.yml).
+    image: ${LOJA_IMAGEM_WEB:?}:${LOJA_TAG:?}
+    restart: unless-stopped
+    environment:
+      STORE_BRAND: ${STORE_BRAND:?}
+      # O mesmo valor do build: o servidor da loja chama a própria api pela rede `lojas`.
+      API_URL: http://loja-${LOJA_SLUG}-api:3333
+    networks:
+      lojas:
+        aliases: ['loja-${LOJA_SLUG}-web']
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/admin/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    depends_on:
+      api:
+        condition: service_healthy
+    <<: *hardening
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: '0.75'
+    logging: *logging
+
+networks:
+  lojas:
+    external: true

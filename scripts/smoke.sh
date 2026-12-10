@@ -5,6 +5,8 @@
 # Loja Demo (spec-042): BRAND=demo scripts/smoke.sh <URL_DA_API> <URL_DA_LOJA>
 #   Além do de sempre, falha se "OTILC" (em qualquer caixa) ou "Veja além" aparecer no corpo,
 #   no <title> ou nos headers de qualquer resposta.
+# Com CA própria (spec-043), ex.: a CA interna do Caddy na prova do VPS:
+#   SMOKE_CA_CERT=/caminho/root.crt scripts/smoke.sh https://api.otilc.localhost https://otilc.localhost
 # Só faz GET: não cria pedido, não faz login, não envia segredo.
 # Sai com código diferente de zero na primeira falha.
 set -eu
@@ -22,6 +24,11 @@ case "$brand" in
     exit 2
     ;;
 esac
+
+if [ -n "${SMOKE_CA_CERT:-}" ] && [ ! -r "$SMOKE_CA_CERT" ]; then
+  echo "SMOKE_CA_CERT não é um arquivo legível: $SMOKE_CA_CERT" >&2
+  exit 2
+fi
 
 api="${1%/}"
 web="${2%/}"
@@ -48,7 +55,7 @@ get() {
   label="$1"
   url="$2"
   max_time="${3:-30}"
-  status="$(curl -sS -D "$headers" -o "$tmp" -w '%{http_code}' --connect-timeout 10 --max-time "$max_time" "$url" || true)"
+  status="$(curl -sS ${SMOKE_CA_CERT:+--cacert "$SMOKE_CA_CERT"} -D "$headers" -o "$tmp" -w '%{http_code}' --connect-timeout 10 --max-time "$max_time" "$url" || true)"
   if [ "$status" != "200" ]; then
     echo "FALHOU  $label ($url): HTTP ${status:-000}" >&2
     exit 1

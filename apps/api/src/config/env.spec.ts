@@ -115,6 +115,73 @@ describe('loadEnv', () => {
     expect(loadEnv(prod).DATABASE_CA_CERT).toBe(CA_PEM);
   });
 
+  describe('DATABASE_SSL (spec-043)', () => {
+    const { DATABASE_CA_CERT: _ca, ...prodSemCa } = prod;
+
+    it('em produção, sem CA e sem DATABASE_SSL, não sobe, como antes', () => {
+      expect(() => loadEnv(prodSemCa)).toThrow(/DATABASE_CA_CERT: Obrigatória em produção/);
+    });
+
+    it('em produção, DATABASE_SSL=disable sem CA sobe', () => {
+      const env = loadEnv({ ...prodSemCa, DATABASE_SSL: 'disable' });
+      expect(env.DATABASE_SSL).toBe('disable');
+      expect(env.DATABASE_CA_CERT).toBeUndefined();
+    });
+
+    it('qualquer outro valor derruba o boot com mensagem clara, em produção ou fora dela', () => {
+      for (const DATABASE_SSL of ['false', '0', 'off', '', 'DISABLE', ' disable', 'disabled']) {
+        for (const base of [prodSemCa, { DATABASE_URL }]) {
+          expect(() => loadEnv({ ...base, DATABASE_SSL })).toThrow(
+            /DATABASE_SSL: Só aceita disable, escrito por extenso/,
+          );
+        }
+      }
+    });
+
+    it('com CA e sem DATABASE_SSL, nada muda', () => {
+      const env = loadEnv(prod);
+      expect(env.DATABASE_CA_CERT).toBe(CA_PEM);
+      expect(env.DATABASE_SSL).toBeUndefined();
+    });
+
+    it('disable com o banco fora da rede Docker (host com ponto ou IP) não sobe', () => {
+      for (const host of ['pooler.example.test', '10.0.0.5']) {
+        expect(() =>
+          loadEnv({
+            ...prodSemCa,
+            DATABASE_URL: `postgres://u@${host}:5432/db`,
+            DATABASE_SSL: 'disable',
+          }),
+        ).toThrow(/DATABASE_SSL: disable só vale com o host do banco igual a um nome de serviço/);
+      }
+      expect(
+        loadEnv({
+          ...prodSemCa,
+          DATABASE_URL: 'postgres://u@postgres:5432/db',
+          DATABASE_SSL: 'disable',
+        }).DATABASE_SSL,
+      ).toBe('disable');
+    });
+
+    it('disable com host ou hostaddr na query da DATABASE_URL não sobe', () => {
+      for (const query of ['host=evil.example.com', 'hostaddr=192.0.2.10']) {
+        expect(() =>
+          loadEnv({
+            ...prodSemCa,
+            DATABASE_URL: `postgres://u@postgres:5432/db?${query}`,
+            DATABASE_SSL: 'disable',
+          }),
+        ).toThrow(/DATABASE_SSL: disable não aceita host, hostaddr nem user na query/);
+      }
+    });
+
+    it('CA e DATABASE_SSL=disable juntas não sobem', () => {
+      expect(() => loadEnv({ ...prod, DATABASE_SSL: 'disable' })).toThrow(
+        /DATABASE_SSL: Não combine disable com DATABASE_CA_CERT/,
+      );
+    });
+  });
+
   it('DATABASE_CA_CERT precisa ser PEM e é opcional fora de produção', () => {
     expect(() => loadEnv({ DATABASE_URL, DATABASE_CA_CERT: 'nao-e-pem' })).toThrow(
       /DATABASE_CA_CERT: Precisa ser um PEM/,

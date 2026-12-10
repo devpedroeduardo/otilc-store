@@ -1,0 +1,4 @@
+# Caddy das lojas do VPS (spec-043). Os sites vêm de sites/<slug>.caddy, um por loja, gerados pelo
+# scripts/vps/loja.sh up. Sem `tls` no site, o certificado sai do Let's Encrypt; com
+# LOJA_TLS=internal (só na prova local), da CA interna do Caddy.
+import sites/*.caddy

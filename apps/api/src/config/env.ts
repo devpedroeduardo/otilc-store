@@ -1,5 +1,6 @@
 import { BRAND_SLUGS, resolveBrand, type Brand } from '@otilc/shared';
 import { z } from 'zod';
+import { DATABASE_SSL_WITH_CA, databaseSslDisableProblem, databaseSslSchema } from '../db/client';
 
 /** Variável vazia no .env (`MP_ACCESS_TOKEN=`) conta como ausente. */
 const blankAsMissing = (v: unknown) => (v === '' ? undefined : v);
@@ -21,6 +22,9 @@ const envSchema = z
         .refine((pem) => pem.includes('-----BEGIN CERTIFICATE-----'), 'Precisa ser um PEM.')
         .optional(),
     ),
+    // Postgres na rede Docker privada do VPS (spec-043): só `disable` libera a conexão sem SSL
+    // em produção. Regra única em db/client.ts.
+    DATABASE_SSL: databaseSslSchema,
     // Marca da loja (spec-038). Valor desconhecido derruba o boot. Sem valor, a OTILC fora de
     // produção; em produção a API não sobe sem a marca (spec-042, ver o superRefine).
     STORE_BRAND: z.preprocess(
@@ -86,6 +90,10 @@ const envSchema = z
           });
       }
     }
+    if (env.DATABASE_SSL && env.DATABASE_CA_CERT)
+      ctx.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: DATABASE_SSL_WITH_CA });
+    const sslProblem = env.DATABASE_SSL ? databaseSslDisableProblem(env.DATABASE_URL) : null;
+    if (sslProblem) ctx.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: sslProblem });
     if (env.NODE_ENV !== 'production') return;
     if (!env.STORE_BRAND)
       ctx.addIssue({
@@ -97,11 +105,11 @@ const envSchema = z
       if (!env[key])
         ctx.addIssue({ code: 'custom', path: [key], message: 'Obrigatória em produção.' });
     }
-    if (!env.DATABASE_CA_CERT)
+    if (!env.DATABASE_CA_CERT && !env.DATABASE_SSL)
       ctx.addIssue({
         code: 'custom',
         path: ['DATABASE_CA_CERT'],
-        message: 'Obrigatória em produção.',
+        message: 'Obrigatória em produção (ou DATABASE_SSL=disable, só na rede Docker do VPS).',
       });
     // O padrão (http://localhost:3000) não serve em produção. CORS e a checagem de Origin do admin
     // comparam a origem exata: nada de caminho nem barra no fim.

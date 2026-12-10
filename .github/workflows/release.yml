@@ -1,0 +1,129 @@
+# Imagens das lojas do VPS (spec-043), publicadas no GHCR com a tag do SHA do commit, para dar
+# rollback por tag. Só disparo manual; fora dos checks obrigatórios. Nada se builda no VPS: ele só
+# baixa estas imagens (scripts/vps/loja.sh <slug> update <sha>).
+#   otilc-api           uma só para todas as lojas
+#   otilc-seed          seed da Loja Demo (serviço `seed` do docker-compose.yml, sem mudá-lo)
+#   otilc-web-<slug>    uma por loja: marca, NEXT_PUBLIC_API_URL e API_URL entram no build
+# A imagem da web leva só valores públicos (marca, URL pública da API e o endereço interno da api
+# da loja na rede Docker `lojas`). Segredo nenhum entra em imagem: eles ficam no .env do VPS.
+name: Release das imagens do VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      lojas:
+        description: 'Lojas, separadas por espaço, no formato slug:marca:host-da-api (ex.: demo:demo:api.demo.example.com)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  # Valida a lista e monta a matriz da web. O input passa por variável de ambiente, nunca
+  # interpolado no script, e cada item precisa casar com a regex.
+  lojas:
+    runs-on: ubuntu-latest
+    outputs:
+      matriz: ${{ steps.matriz.outputs.matriz }}
+    steps:
+      # Só publica o que já está na main: disparo em outra branch para aqui, e os jobs de build
+      # (que dependem deste) nem começam.
+      - name: Só a partir da main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::o release só roda a partir da main (disparado em $GITHUB_REF)"
+            exit 1
+          fi
+      - id: matriz
+        env:
+          LOJAS: ${{ inputs.lojas }}
+        run: |
+          set -euo pipefail -f
+          itens=()
+          for item in $LOJAS; do
+            if [[ ! "$item" =~ ^([a-z0-9-]+):([a-z0-9-]+):([a-z0-9]([a-z0-9.-]*[a-z0-9])?)$ ]]; then
+              echo "::error::item inválido: use slug:marca:host-da-api, em minúsculas"
+              exit 1
+            fi
+            itens+=("$(jq -cn --arg slug "${BASH_REMATCH[1]}" --arg marca "${BASH_REMATCH[2]}" \
+              --arg api "${BASH_REMATCH[3]}" '{slug: $slug, marca: $marca, api: $api}')")
+          done
+          [ "${#itens[@]}" -gt 0 ] || { echo "::error::nenhuma loja informada"; exit 1; }
+          matriz="$(printf '%s\n' "${itens[@]}" | jq -cs 'unique_by(.slug)')"
+          [ "$(jq length <<<"$matriz")" -eq "${#itens[@]}" ] || { echo "::error::slug repetido"; exit 1; }
+          echo "matriz=$matriz" >> "$GITHUB_OUTPUT"
+
+  api:
+    needs: lojas
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Login no GHCR com o GITHUB_TOKEN
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: API e seed
+        run: |
+          set -euo pipefail
+          dono="${GITHUB_REPOSITORY_OWNER,,}"
+          origem="org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          docker build -f apps/api/Dockerfile --label "$origem" \
+            -t "ghcr.io/$dono/otilc-api:$GITHUB_SHA" .
+          docker compose -p release -f docker-compose.yml --profile seed build seed
+          docker tag release-seed "ghcr.io/$dono/otilc-seed:$GITHUB_SHA"
+          for img in otilc-api otilc-seed; do
+            docker push "ghcr.io/$dono/$img:$GITHUB_SHA"
+            echo "- \`ghcr.io/$dono/$img:$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - if: always()
+        run: docker logout ghcr.io
+
+  web:
+    needs: lojas
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        loja: ${{ fromJSON(needs.lojas.outputs.matriz) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Login no GHCR com o GITHUB_TOKEN
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Loja ${{ matrix.loja.slug }}
+        env:
+          SLUG: ${{ matrix.loja.slug }}
+          MARCA: ${{ matrix.loja.marca }}
+          HOST_API: ${{ matrix.loja.api }}
+        run: |
+          set -euo pipefail
+          dono="${GITHUB_REPOSITORY_OWNER,,}"
+          imagem="ghcr.io/$dono/otilc-web-$SLUG:$GITHUB_SHA"
+          docker build -f apps/web/Dockerfile \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --build-arg "STORE_BRAND=$MARCA" \
+            --build-arg "NEXT_PUBLIC_API_URL=https://$HOST_API" \
+            --build-arg "API_URL=http://loja-$SLUG-api:3333" \
+            -t "$imagem" .
+          docker push "$imagem"
+          echo "- \`$imagem\` (marca $MARCA, API https://$HOST_API)" >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        run: docker logout ghcr.io
