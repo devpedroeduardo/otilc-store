@@ -15,6 +15,7 @@ import { HealthController } from './health/health.controller';
 import { loggerParams } from './observability/logger';
 import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
+import { ShippingModule } from './shipping/shipping.module';
 
 @Module({})
 export class AppModule {
@@ -41,6 +42,7 @@ export class AppModule {
         AdminOrdersModule,
         AdminAlertsModule,
         PaymentsModule,
+        ShippingModule,
       ],
       controllers: [HealthController],
       providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

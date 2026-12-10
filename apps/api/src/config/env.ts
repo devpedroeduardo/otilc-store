@@ -7,6 +7,29 @@ const blankAsMissing = (v: unknown) => (v === '' ? undefined : v);
 
 const PIX_KEYS = ['MP_ACCESS_TOKEN', 'MP_WEBHOOK_SECRET'] as const;
 
+/**
+ * URL base de um serviço externo (Melhor Envio, ViaCEP): http(s), sem usuário, query nem fragmento.
+ * Sai sem a barra final; o client junta o caminho do endpoint. Fora de produção aceita http, para o
+ * stub local dos testes no navegador.
+ */
+const baseUrlSchema = z
+  .url({ protocol: /^https?$/ })
+  .max(200)
+  .refine((value) => {
+    // O Zod 4 roda o refine mesmo quando o formato de URL já falhou.
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return !url.username && !url.password && !url.search && !url.hash;
+  }, 'Use só esquema, host e caminho.')
+  .transform((value) => value.replace(/\/+$/, ''));
+
+/** CEP com ou sem hífen; sai com 8 dígitos. */
+const cepSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{5}-?\d{3}$/, 'CEP inválido.')
+  .transform((cep) => cep.replace('-', ''));
+
 /** Variáveis de ambiente validadas na inicialização: a API não sobe com configuração errada. */
 const envSchema = z
   .object({
@@ -78,6 +101,74 @@ const envSchema = z
     SENTRY_DSN: z.preprocess(blankAsMissing, z.url().max(500).optional()),
     // Commit do deploy, preenchido pelo Render: vira o `release` do Sentry.
     RENDER_GIT_COMMIT: z.preprocess(blankAsMissing, z.string().max(64).optional()),
+    // Frete (spec-044, docs/api/frete.md). Sem token, nada de transportadora: só as opções locais.
+    // O token real é do Pedro e só vai no .env da loja.
+    MELHOR_ENVIO_TOKEN: z.preprocess(blankAsMissing, z.string().min(8).max(4000).optional()),
+    MELHOR_ENVIO_API_URL: z.preprocess(
+      blankAsMissing,
+      baseUrlSchema.default('https://sandbox.melhorenvio.com.br'),
+    ),
+    // A documentação do Melhor Envio exige nome da aplicação e e-mail de contato técnico.
+    MELHOR_ENVIO_USER_AGENT: z.preprocess(
+      blankAsMissing,
+      z
+        .string()
+        .trim()
+        .min(3)
+        .max(200)
+        .regex(/^[\x20-\x7E]+$/, 'Só caracteres ASCII imprimíveis.')
+        .optional(),
+    ),
+    SHIPPING_ORIGIN_CEP: z.preprocess(blankAsMissing, cepSchema.optional()),
+    SHIPPING_CARRIER_SERVICES: z.preprocess(
+      blankAsMissing,
+      z
+        .string()
+        .regex(/^\s*\d{1,6}\s*(?:,\s*\d{1,6}\s*)*$/, 'Use ids separados por vírgula (ex.: 1,2,3).')
+        .default('1,2,3')
+        .transform((list) => [...new Set(list.split(',').map((id) => Number(id.trim())))]),
+    ),
+    SHIPPING_HANDLING_DAYS: z.preprocess(
+      blankAsMissing,
+      z.coerce.number().int().min(0).max(30).default(2),
+    ),
+    SHIPPING_PICKUP_ADDRESS: z.preprocess(
+      blankAsMissing,
+      z.string().trim().min(5).max(300).optional(),
+    ),
+    SHIPPING_PICKUP_DAYS: z.preprocess(
+      blankAsMissing,
+      z.coerce.number().int().min(0).max(60).default(1),
+    ),
+    SHIPPING_LOCAL_CEP_RANGES: z.preprocess(
+      blankAsMissing,
+      z
+        .string()
+        .regex(
+          /^\s*\d{8}-\d{8}\s*(?:,\s*\d{8}-\d{8}\s*)*$/,
+          'Use faixas inicio-fim de 8 dígitos separadas por vírgula (ex.: 62000000-62099999).',
+        )
+        .transform((list) =>
+          list.split(',').map((range) => {
+            const [start, end] = range.trim().split('-');
+            return { start, end };
+          }),
+        )
+        .refine(
+          (ranges) => ranges.every((r) => r.start <= r.end),
+          'Faixa com início maior que o fim.',
+        )
+        .optional(),
+    ),
+    SHIPPING_LOCAL_PRICE_CENTS: z.preprocess(
+      blankAsMissing,
+      z.coerce.number().int().min(0).max(100_000_000).optional(),
+    ),
+    SHIPPING_LOCAL_DAYS: z.preprocess(
+      blankAsMissing,
+      z.coerce.number().int().min(0).max(60).optional(),
+    ),
+    VIACEP_API_URL: z.preprocess(blankAsMissing, baseUrlSchema.default('https://viacep.com.br')),
   })
   .superRefine((env, ctx) => {
     if (env.EMAIL_PROVIDER === 'resend') {
@@ -87,6 +178,26 @@ const envSchema = z
             code: 'custom',
             path: [key],
             message: 'Obrigatória com EMAIL_PROVIDER=resend.',
+          });
+      }
+    }
+    if (env.MELHOR_ENVIO_TOKEN) {
+      for (const key of ['MELHOR_ENVIO_USER_AGENT', 'SHIPPING_ORIGIN_CEP'] as const) {
+        if (!env[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Obrigatória com MELHOR_ENVIO_TOKEN.',
+          });
+      }
+    }
+    if (env.SHIPPING_LOCAL_CEP_RANGES) {
+      for (const key of ['SHIPPING_LOCAL_PRICE_CENTS', 'SHIPPING_LOCAL_DAYS'] as const) {
+        if (env[key] === undefined)
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Obrigatória com SHIPPING_LOCAL_CEP_RANGES.',
           });
       }
     }
@@ -111,6 +222,10 @@ const envSchema = z
         path: ['DATABASE_CA_CERT'],
         message: 'Obrigatória em produção (ou DATABASE_SSL=disable, só na rede Docker do VPS).',
       });
+    for (const key of ['MELHOR_ENVIO_API_URL', 'VIACEP_API_URL'] as const) {
+      if (!env[key].startsWith('https://'))
+        ctx.addIssue({ code: 'custom', path: [key], message: 'Precisa ser https em produção.' });
+    }
     // O padrão (http://localhost:3000) não serve em produção. CORS e a checagem de Origin do admin
     // comparam a origem exata: nada de caminho nem barra no fim.
     if (!isHttpsOrigin(env.WEB_ORIGIN))
@@ -163,6 +278,51 @@ export function emailConfig(env: Env): EmailConfig {
     return { provider: 'resend', apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM, replyTo };
   }
   return { provider: 'log', replyTo };
+}
+
+/** Frete já resolvido (spec-044). Cada parte é `null` quando a env não a liga. */
+export interface ShippingConfig {
+  handlingDays: number;
+  viaCepUrl: string;
+  carrier: {
+    token: string;
+    apiUrl: string;
+    userAgent: string;
+    originCep: string;
+    services: number[];
+  } | null;
+  pickup: { address: string; days: number } | null;
+  local: { ranges: { start: string; end: string }[]; priceCents: number; days: number } | null;
+}
+
+export function shippingConfig(env: Env): ShippingConfig {
+  const token = env.MELHOR_ENVIO_TOKEN;
+  const userAgent = env.MELHOR_ENVIO_USER_AGENT;
+  const originCep = env.SHIPPING_ORIGIN_CEP;
+  const ranges = env.SHIPPING_LOCAL_CEP_RANGES;
+  const localPrice = env.SHIPPING_LOCAL_PRICE_CENTS;
+  const localDays = env.SHIPPING_LOCAL_DAYS;
+  return {
+    handlingDays: env.SHIPPING_HANDLING_DAYS,
+    viaCepUrl: env.VIACEP_API_URL,
+    carrier:
+      token && userAgent && originCep
+        ? {
+            token,
+            apiUrl: env.MELHOR_ENVIO_API_URL,
+            userAgent,
+            originCep,
+            services: env.SHIPPING_CARRIER_SERVICES,
+          }
+        : null,
+    pickup: env.SHIPPING_PICKUP_ADDRESS
+      ? { address: env.SHIPPING_PICKUP_ADDRESS, days: env.SHIPPING_PICKUP_DAYS }
+      : null,
+    local:
+      ranges && localPrice !== undefined && localDays !== undefined
+        ? { ranges, priceCents: localPrice, days: localDays }
+        : null,
+  };
 }
 
 /** Pacote da marca ativa (spec-038), já validada pelo schema. */
