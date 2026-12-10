@@ -93,6 +93,10 @@ export class AdminCatalogService {
           condition: toNumeric(input.condition),
           status: input.status,
           featured: input.featured,
+          weightGrams: input.weightGrams,
+          lengthCm: input.lengthCm,
+          widthCm: input.widthCm,
+          heightCm: input.heightCm,
           categoryId,
         })
         .returning({ id: products.id }),
@@ -175,6 +179,10 @@ export class AdminCatalogService {
     if (input.condition !== undefined) values.condition = toNumeric(input.condition);
     if (input.status !== undefined) values.status = input.status;
     if (input.featured !== undefined) values.featured = input.featured;
+    if (input.weightGrams !== undefined) values.weightGrams = input.weightGrams;
+    if (input.lengthCm !== undefined) values.lengthCm = input.lengthCm;
+    if (input.widthCm !== undefined) values.widthCm = input.widthCm;
+    if (input.heightCm !== undefined) values.heightCm = input.heightCm;
     if (input.categorySlug !== undefined)
       values.categoryId = await this.categoryId(input.categorySlug);
     return values;

@@ -12,6 +12,10 @@ const row: AdminProductRow = {
   condition: '9.5',
   status: 'ACTIVE',
   featured: true,
+  weightGrams: 450,
+  lengthCm: 32,
+  widthCm: 26,
+  heightCm: 5,
   createdAt: new Date('2026-10-08T12:00:00.000Z'),
   updatedAt: new Date('2026-10-08T13:00:00.000Z'),
   category: { slug: 'camisetas', name: 'Camisetas' },
@@ -28,6 +32,7 @@ describe('toAdminProduct', () => {
     expect(dto.condition).toBe(9.5);
     expect(dto.createdAt).toBe('2026-10-08T12:00:00.000Z');
     expect(dto.updatedAt).toBe('2026-10-08T13:00:00.000Z');
+    expect(dto).toMatchObject({ weightGrams: 450, lengthCm: 32, widthCm: 26, heightCm: 5 });
     expect(dto.images).toEqual([
       { url: 'https://img/1.jpg', alt: 'frente' },
       { url: 'https://img/2.jpg', alt: 'costas' },
