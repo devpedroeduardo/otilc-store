@@ -260,6 +260,24 @@ describe('MercadoPagoClient.createCardPayment (spec-045)', () => {
     for (const secret of [cardToken, cpf, email, accessToken]) expect(line).not.toContain(secret);
   });
 
+  it('access token ecoado na mensagem ou no código do erro não vai para o log', async () => {
+    const body = { errors: [{ code: accessToken, message: `credencial ${accessToken} inválida` }] };
+    const client = new MercadoPagoClient(
+      accessToken,
+      'OTILC',
+      fakeFetch(() => json(body, 401)),
+    );
+
+    const err = await client.createCardPayment(input).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(PixProviderError);
+    expect(String((err as Error).message)).not.toContain(accessToken);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toBe(
+      'Mercado Pago POST /v1/orders respondeu 401: credencial [credencial] inválida',
+    );
+  });
+
   it('in_review é PENDING, como processing', () => {
     expect(toChargeStatus('in_review', 'in_review')).toBe('PENDING');
     expect(toChargeStatus('processing', 'in_review')).toBe('PENDING');

@@ -76,9 +76,9 @@ export interface CreatedCardPayment extends ProviderPayment {
 }
 
 /**
- * As chamadas do Mercado Pago que a loja usa, sobre a order do Pix e a do cartão (spec-045). Os nomes vêm da API de
- * Pagamentos (spec-014) e ficaram para não espalhar a troca de provedor pelo resto do código.
- * Os testes injetam um cliente simulado.
+ * As chamadas do Mercado Pago que a loja usa, sobre a order do Pix e a do cartão (spec-045). Os
+ * nomes vêm da API de Pagamentos (spec-014) e ficaram para não espalhar a troca de provedor pelo
+ * resto do código. Os testes injetam um cliente simulado.
  */
 export interface PixProvider {
   createPixPayment(input: CreatePixInput): Promise<CreatedPixPayment>;
@@ -265,19 +265,31 @@ const errorBodySchema = z.object({
 const MAX_ERROR_MESSAGE = 120;
 
 /**
- * Código e mensagem do erro, prontos para o log: código só se for um identificador; mensagem numa
- * linha, truncada, sem e-mail nem os textos de `redact` (e-mail e nome do pagador).
+ * Código e mensagem do erro, prontos para o log. O código só passa se for um identificador e não
+ * contiver o access token nem um texto de `redact`. A mensagem fica numa linha, truncada, sem
+ * e-mail, sem o access token e sem os textos de `redact` (dados do pagador e token do cartão).
  */
-function errorDetail(body: unknown, redact: string[]): { code: string | null; message: string } {
+function errorDetail(
+  body: unknown,
+  redact: string[],
+  accessToken: string,
+): { code: string | null; message: string } {
   const parsed = errorBodySchema.safeParse(body);
   if (!parsed.success) return { code: null, message: '' };
   const first = parsed.data.errors?.[0];
   const rawCode = first?.code ?? parsed.data.code ?? parsed.data.error;
+  const hidden = [accessToken, ...redact].filter((text) => text.length >= 2);
   const code =
-    typeof rawCode === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(rawCode) ? rawCode : null;
+    typeof rawCode === 'string' &&
+    /^[A-Za-z0-9_.-]{1,64}$/.test(rawCode) &&
+    !hidden.some((text) => rawCode.includes(text))
+      ? rawCode
+      : null;
   const rawMessage = first?.message ?? parsed.data.message;
   if (typeof rawMessage !== 'string') return { code, message: '' };
-  let message = rawMessage.replace(/[^\s@]+@[^\s@]+/g, '[e-mail]');
+  let message = rawMessage;
+  if (accessToken.length >= 2) message = message.split(accessToken).join('[credencial]');
+  message = message.replace(/[^\s@]+@[^\s@]+/g, '[e-mail]');
   for (const text of redact) {
     if (text.length >= 2) message = message.split(text).join('[pagador]');
   }
@@ -477,7 +489,7 @@ export class MercadoPagoClient implements PixProvider {
       // Diagnóstico (achado 2 da spec-017): método, rota sem id, status, código e mensagem do
       // Mercado Pago. Nunca o token, o corpo inteiro nem dados do pagador.
       const errorBody: unknown = await res.json().catch(() => null);
-      const { code, message } = errorDetail(errorBody, options.redact ?? []);
+      const { code, message } = errorDetail(errorBody, options.redact ?? [], this.accessToken);
       this.logger.warn(
         `Mercado Pago ${method} ${route} respondeu ${res.status}${code ? ` (${code})` : ''}${message ? `: ${message}` : ''}`,
       );
