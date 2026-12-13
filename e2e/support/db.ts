@@ -70,6 +70,9 @@ export function seedAlert(
         providerPaymentId: `e2e-${crypto.randomUUID()}`,
         status: 'PENDING',
         amountCents,
+        // QR fictício: o Pix exige QR no banco desde a spec-045 (CHECK payments_pix_fields).
+        qrCode: 'teste-qr-ficticio',
+        qrCodeBase64: 'dGVzdGU=',
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
       })
       .returning({ id: payments.id });

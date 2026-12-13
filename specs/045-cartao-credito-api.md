@@ -73,6 +73,7 @@ Commite o contrato antes do resto e avise a Bússola com o hash.
 - `docs/api/**`, `README.md` (Roadmap)
 - `docs/agents/scorecard.md`: linha da spec-044, em commit separado
 - `specs/045-cartao-credito-api.md`
+- `e2e/support/db.ts`: só `qrCode` e `qrCodeBase64` fictícios no insert do `seedAlert`, sem mudar asserção (liberado pela Bússola em 2026-12-12, por causa do CHECK da decisão 7)
 
 Precisou mexer em `apps/web/**`, `e2e/**`, workflows, Dockerfiles, compose ou outro caminho? Pare e fale com a Bússola.
 
