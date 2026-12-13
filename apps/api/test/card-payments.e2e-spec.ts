@@ -26,6 +26,7 @@ const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 const customer = { name: 'Ana Souza', email: 'ana@example.com', phone: '+5585999990000' };
 // CPF fictício do sandbox do Mercado Pago; o token é gerado a cada pedido de cobrança.
 const CPF = '12345678909';
+const ACCESS_TOKEN = `TEST-${randomBytes(16).toString('hex')}`;
 const CHALLENGE_URL = 'https://www.mercadopago.com.br/auth/card/validation/pages/remedies/ficticio';
 
 function cardBody(overrides: Record<string, unknown> = {}) {
@@ -51,7 +52,10 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
 
   beforeAll(async () => {
     // Teto de 6 parcelas, para testar o limite da loja abaixo do absoluto (12).
-    ctx = await setupPixTestApp({ MP_MAX_INSTALLMENTS: '6' }, { logStream: logs.stream });
+    ctx = await setupPixTestApp(
+      { MP_MAX_INSTALLMENTS: '6', MP_ACCESS_TOKEN: ACCESS_TOKEN },
+      { logStream: logs.stream },
+    );
     client = ctx.app.get<MercadoPagoClient>(PIX_PROVIDER);
   });
   beforeEach(async () => {
@@ -293,6 +297,22 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
       const options = await get(`/api/orders/${order.id}/payment-options`).expect(200);
       expect(options.body.card).toMatchObject({ attemptsLeft: 0 });
       await createPix(order.id).expect(201);
+
+      // Sem tentativas, o cartão recusa antes de cancelar o Pix pendente.
+      await payCard(order.id).expect(409, /CARD_ATTEMPTS_EXCEEDED/);
+      expect(mp.cancelSpy).not.toHaveBeenCalled();
+      expect(mp.cardSpy).toHaveBeenCalledTimes(5);
+      const pix = await chargesOf(order.id);
+      expect(pix.filter((c) => c.method === 'pix')).toMatchObject([{ status: 'PENDING' }]);
+    });
+
+    it('limita a 10 cobranças no cartão por minuto por IP (429)', async () => {
+      const ip = '10.69.0.1';
+      const send = () =>
+        http().post(`/api/orders/${randomUUID()}/card`).set('X-Forwarded-For', ip).send(cardBody());
+      for (let i = 0; i < 10; i++) await send().expect(404);
+      await send().expect(429);
+      expect(mp.cardSpy).not.toHaveBeenCalled();
     });
 
     it('tentativas simultâneas nunca passam de 5', async () => {
@@ -716,7 +736,7 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
   });
 
   describe('dados sensíveis', () => {
-    it('token e documento não vão para coluna, log nem resposta, em nenhum caminho do cartão', async () => {
+    it('token do cartão, documento e access token não vão para coluna, log nem resposta, em nenhum caminho do cartão', async () => {
       const tokens: string[] = [];
       const send = async (orderId: string) => {
         const body = cardBody();
@@ -749,6 +769,7 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
         for (const token of tokens) expect(text).not.toContain(token);
         expect(text).not.toContain(CPF);
         expect(text).not.toContain('curto');
+        expect(text).not.toContain(ACCESS_TOKEN);
       }
       expect(raw).not.toContain(customer.email);
     });

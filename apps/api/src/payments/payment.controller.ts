@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import {
   cardPaymentRequestSchema,
   type CardChargeDto,
@@ -23,8 +24,9 @@ export class PaymentController {
     @Inject(PixService) private readonly pix: PixService,
   ) {}
 
-  /** `201` com a cobrança, aprovada, em análise ou recusada. */
+  /** `201` com a cobrança, aprovada, em análise ou recusada. 10 por minuto por IP. */
   @Post(':id/card')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   createCard(
     @Param('id', uuid) id: string,
     @Body(new ZodValidationPipe(cardPaymentRequestSchema)) input: CardPaymentRequest,

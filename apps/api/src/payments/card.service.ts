@@ -80,7 +80,8 @@ export class CardService {
   /**
    * Cobra o pedido no cartão. Um Pix PENDING do pedido é cancelado no Mercado Pago antes, fora de
    * qualquer transação. A criação usa a trava consultiva e as filas da criação do Pix: as duas
-   * nunca correm ao mesmo tempo para o mesmo pedido, e o limite de tentativas vale sob concorrência.
+   * nunca correm ao mesmo tempo para o mesmo pedido, e o limite de tentativas vale sob
+   * concorrência.
    */
   async createCharge(orderId: string, input: CardPaymentRequest): Promise<CardChargeDto> {
     if (!this.enabled()) throw cardError('CARD_UNAVAILABLE');
@@ -99,6 +100,10 @@ export class CardService {
       columns: { method: true },
     });
     if (pending?.method === 'credit_card') throw cardError('PAYMENT_IN_PROGRESS');
+    // Sem tentativas sobrando, o Pix pendente fica como está; a checagem se repete sob a trava.
+    if ((await this.cardAttempts(this.db, orderId)) >= CARD_MAX_ATTEMPTS) {
+      throw cardError('CARD_ATTEMPTS_EXCEEDED');
+    }
     if (pending) {
       // O QR do Pix deixa de ser pagável antes de o cartão ser cobrado: sem cobrança dupla.
       const result = await this.reconciliation.cancelPendingCharge(orderId, 'pix');
