@@ -80,6 +80,18 @@ describe('loadEnv', () => {
     }
   });
 
+  it('máximo de parcelas do cartão: inteiro de 1 a 12, padrão 12, vazio vale o padrão', () => {
+    expect(loadEnv({ DATABASE_URL }).MP_MAX_INSTALLMENTS).toBe(12);
+    expect(loadEnv({ DATABASE_URL, MP_MAX_INSTALLMENTS: '' }).MP_MAX_INSTALLMENTS).toBe(12);
+    expect(loadEnv({ DATABASE_URL, MP_MAX_INSTALLMENTS: '1' }).MP_MAX_INSTALLMENTS).toBe(1);
+    expect(loadEnv({ DATABASE_URL, MP_MAX_INSTALLMENTS: '6' }).MP_MAX_INSTALLMENTS).toBe(6);
+    for (const bad of ['0', '13', '-1', '2.5', 'doze']) {
+      expect(() => loadEnv({ DATABASE_URL, MP_MAX_INSTALLMENTS: bad })).toThrow(
+        /MP_MAX_INSTALLMENTS/,
+      );
+    }
+  });
+
   it('não sobe sem DATABASE_URL', () => {
     expect(() => loadEnv({})).toThrow(/DATABASE_URL/);
   });
