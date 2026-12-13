@@ -45,6 +45,14 @@ Decisões:
 15. **Device ID antifraude:** confira no Context7 se o Brick já envia o device ID. Se o MP pedir que o backend repasse o header ou o campo, a API aceita esse valor validado com Zod e o repassa, sem guardar.
 16. **Dados do pagador:** o e-mail do pagador sai do pedido, não do navegador. Documento (CPF) e emissor vêm do Brick, validados com Zod, repassados ao MP e nunca gravados nem logados. Valor vindo do navegador é ignorado (o schema nem aceita): a API cobra `orders.total_cents`.
 
+Ajustes depois da conferência da documentação do Mercado Pago (Bússola, 2026-12-12):
+
+17. **Sem emissor no corpo.** A documentação de migração do Mercado Pago diz que a API de Orders não tem `issuer_id`, e campo não suportado responde `400 unsupported_properties`. O corpo de `POST /card` não pede o emissor; o documento do pagador continua como na decisão 16.
+18. **`payments.decline_code`**, com CHECK nos 7 códigos de recusa do contrato, para `GET /payment` e o painel mostrarem uma recusa que chegou pelo webhook ou pela conciliação. Continua proibido guardar qualquer dado do cartão além da bandeira e dos últimos 4 dígitos.
+19. **3DS desligado.** Na API de Orders o 3DS só acontece quando a loja pede (`config.online.transaction_security`), e a loja não pede. O contrato traz `challengeUrl` nulo; se o Mercado Pago ainda assim devolver `action_required/pending_challenge`, a cobrança fica `PENDING`, com teste no fake.
+20. **Valor pago no cartão.** Só com `method = 'credit_card'`, o `total_paid_amount` pode passar do total (juros do cliente), nunca ficar abaixo. O valor enviado ao Mercado Pago é exatamente `orders.total_cents`. No Pix a regra atual (valor pago igual ao total) não muda. Testes dos dois lados.
+21. **`AdminOrderDetailDto.payments` opcional no tipo**, para não mexer nos dados de teste da web nesta spec. A API sempre manda o campo, e a spec-046 o torna obrigatório.
+
 ## Contrato (commit próprio, primeiro)
 
 - `packages/shared/src/payments.ts`: schema do corpo de `POST /api/orders/:id/card` (token, bandeira, emissor, parcelas, documento do pagador e o que mais a doc exigir, sem valor); DTO da cobrança com `method`, `installments`, `cardBrand`, `cardLastFour` e o código de recusa; códigos de erro novos (limite de tentativas, cartão indisponível); a resposta das opções de pagamento do pedido (`GET /api/orders/:id/payment-options`: Pix ligado, cartão ligado, máximo de parcelas, tentativas restantes, valor em centavos), que a spec-046 usa para montar o Brick.
