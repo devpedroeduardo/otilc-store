@@ -174,6 +174,8 @@ describe('Admin: pedidos e mudança de status (integração com Postgres)', () =
             quantity: 2,
           },
         ],
+        // Pedido sem cobrança ainda (spec-045).
+        payments: [],
       });
 
       await get('/api/admin/orders/123').expect(400);
@@ -335,6 +337,8 @@ describe('Admin: pedidos e mudança de status (integração com Postgres)', () =
           providerPaymentId: 'ORD00000000000000000001999999',
           status: 'PENDING',
           amountCents: v.price,
+          qrCode: 'teste-qr-ficticio',
+          qrCodeBase64: 'dGVzdGU=',
           expiresAt: new Date(Date.now() + 30 * 60_000),
         });
 

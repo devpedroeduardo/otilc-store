@@ -290,6 +290,8 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
           providerPaymentId: id,
           status: 'APPROVED' as const,
           amountCents: 100,
+          qrCode: 'teste-qr-ficticio',
+          qrCodeBase64: 'dGVzdGU=',
           expiresAt: at,
           approvedAt: at,
           createdAt: at,
@@ -671,6 +673,8 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
           providerPaymentId: fakeOrderId(3_000_000 + i),
           status: 'PENDING' as const,
           amountCents: 100,
+          qrCode: 'teste-qr-ficticio',
+          qrCodeBase64: 'dGVzdGU=',
           expiresAt: new Date(Date.now() + 20 * 60_000),
           createdAt: at,
         })),
@@ -2541,6 +2545,8 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
           providerPaymentId: String(4_000_000 + i),
           status: 'APPROVED' as const,
           amountCents: 100,
+          qrCode: 'teste-qr-ficticio',
+          qrCodeBase64: 'dGVzdGU=',
           expiresAt: at,
           approvedAt: at,
           createdAt: at,
@@ -2665,11 +2671,11 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
       const order = await insertOrder(db);
       // Em SQL: o insert do Drizzle cita todas as colunas do schema.ts, inclusive as da 0006.
       await db.execute(sql`
-        INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at, alert)
+        INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at, alert, qr_code, qr_code_base64)
         VALUES
-          (${order.id}, '1', 'APPROVED', 1000, now(), 'PAID_AFTER_EXPIRY'),
-          (${order.id}, '2', 'APPROVED', 1000, now(), 'AMOUNT_MISMATCH'),
-          (${order.id}, '3', 'APPROVED', 1000, now(), NULL)
+          (${order.id}, '1', 'APPROVED', 1000, now(), 'PAID_AFTER_EXPIRY', 'teste-qr', 'dGVzdGU='),
+          (${order.id}, '2', 'APPROVED', 1000, now(), 'AMOUNT_MISMATCH', 'teste-qr', 'dGVzdGU='),
+          (${order.id}, '3', 'APPROVED', 1000, now(), NULL, 'teste-qr', 'dGVzdGU=')
       `);
 
       await runMigrations(scratchUrl());
@@ -2706,8 +2712,8 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
       await migrate(db, { migrationsFolder: dir });
       const order = await insertOrder(db);
       await db.execute(sql`
-        INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at)
-        VALUES (${order.id}, '1', 'PENDING', 1000, now()), (${order.id}, '2', 'APPROVED', 1000, now())
+        INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at, qr_code, qr_code_base64)
+        VALUES (${order.id}, '1', 'PENDING', 1000, now(), 'teste-qr', 'dGVzdGU='), (${order.id}, '2', 'APPROVED', 1000, now(), 'teste-qr', 'dGVzdGU=')
       `);
 
       await runMigrations(scratchUrl());
@@ -2745,8 +2751,8 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
       const order = await insertOrder(db);
       // Em SQL: o insert do Drizzle cita as colunas da 0007, que ainda não existem.
       await db.execute(sql`
-        INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at)
-        VALUES (${order.id}, '1', 'APPROVED', 1000, now())
+        INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at, qr_code, qr_code_base64)
+        VALUES (${order.id}, '1', 'APPROVED', 1000, now(), 'teste-qr', 'dGVzdGU=')
       `);
       await db.execute(sql`
         INSERT INTO payment_alerts (payment_id, alert)
@@ -2801,7 +2807,7 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
     }
   });
 
-  it('banco limpo: db:migrate aplica da 0000 à 0009 de uma vez e o alerta novo é gravável', async () => {
+  it('banco limpo: db:migrate aplica da 0000 à 0010 de uma vez e o alerta novo é gravável', async () => {
     await recreateScratch();
     await runMigrations(scratchUrl());
     const { db, pool } = createDatabase(scratchUrl());
@@ -2809,7 +2815,7 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
       const { rows: applied } = await db.execute<{ total: number }>(
         sql`SELECT count(*)::int AS total FROM drizzle.__drizzle_migrations`,
       );
-      expect(applied).toEqual([{ total: 10 }]);
+      expect(applied).toEqual([{ total: 11 }]);
       const order = await insertOrder(db);
       const [payment] = await db
         .insert(payments)
@@ -2818,6 +2824,8 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
           providerPaymentId: '1',
           status: 'PENDING',
           amountCents: 1000,
+          qrCode: 'teste-qr-ficticio',
+          qrCodeBase64: 'dGVzdGU=',
           expiresAt: new Date(),
         })
         .returning({ id: payments.id, checkFailures: payments.checkFailures });
@@ -2829,6 +2837,83 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
       expect(alerts).toEqual([{ alert: 'RECONCILIATION_STOPPED' }]);
     } finally {
       await pool.end();
+    }
+  });
+
+  it('0010 sobre um banco com a 0009: o Pix existente vira method=pix e continua válido; CHECKs do cartão', async () => {
+    await recreateScratch();
+    const dir = migrationsUpTo(9);
+    const { db, pool } = createDatabase(scratchUrl());
+    try {
+      await migrate(db, { migrationsFolder: dir });
+      const order = await insertOrder(db);
+      // Como a API anterior grava: sem as colunas da 0010.
+      await db.execute(sql`
+        INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at, qr_code, qr_code_base64)
+        VALUES (${order.id}, ${fakeOrderId(9_000_001)}, 'PENDING', 1000, now(), 'teste-qr', 'dGVzdGU=')
+      `);
+
+      await runMigrations(scratchUrl());
+
+      const [old] = await db.select().from(payments);
+      expect(old).toMatchObject({
+        method: 'pix',
+        installments: null,
+        cardBrand: null,
+        cardLastFour: null,
+        declineCode: null,
+        qrCode: 'teste-qr',
+        status: 'PENDING',
+      });
+      // Um INSERT como o da API anterior (sem method) continua aceito depois da migração.
+      await db.execute(sql`
+        INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at, qr_code, qr_code_base64)
+        VALUES (${order.id}, ${fakeOrderId(9_000_002)}, 'CANCELLED', 1000, now(), 'teste-qr', 'dGVzdGU=')
+      `);
+
+      const card = {
+        orderId: order.id,
+        status: 'REJECTED' as const,
+        amountCents: 1000,
+        expiresAt: new Date(),
+        method: 'credit_card',
+        installments: 3,
+        cardBrand: 'master',
+        cardLastFour: '6351',
+        declineCode: 'INSUFFICIENT_FUNDS',
+      };
+      await db.insert(payments).values({ ...card, providerPaymentId: fakeOrderId(9_000_003) });
+
+      const violations: [Partial<typeof payments.$inferInsert>, string][] = [
+        [{ method: 'boleto' }, 'payments_method_valid'],
+        [{ installments: 0 }, 'payments_installments_range'],
+        [{ installments: 13 }, 'payments_installments_range'],
+        [{ cardLastFour: '63a1' }, 'payments_card_last_four_format'],
+        [{ declineCode: 'cc_rejected_other_reason' }, 'payments_decline_code_valid'],
+        [{ installments: null }, 'payments_card_fields'],
+        [{ cardBrand: null }, 'payments_card_fields'],
+        [{ qrCode: 'x', qrCodeBase64: 'eA==' }, 'payments_card_fields'],
+        [
+          {
+            method: 'pix',
+            installments: null,
+            cardBrand: null,
+            cardLastFour: null,
+            declineCode: null,
+          },
+          'payments_pix_fields',
+        ],
+        [{ method: 'pix', qrCode: 'x', qrCodeBase64: 'eA==' }, 'payments_pix_fields'],
+      ];
+      let n = 9_000_100;
+      for (const [patch, constraint] of violations) {
+        await expect(
+          db.insert(payments).values({ ...card, ...patch, providerPaymentId: fakeOrderId(n++) }),
+        ).rejects.toMatchObject({ cause: { code: '23514', constraint } });
+      }
+    } finally {
+      await pool.end();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
