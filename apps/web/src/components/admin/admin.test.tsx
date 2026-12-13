@@ -53,6 +53,10 @@ const product: AdminProductDto = {
   description: null,
   note: null,
   priceCents: 12000,
+  weightGrams: 300,
+  lengthCm: 30,
+  widthCm: 25,
+  heightCm: 4,
   condition: null,
   status: 'ACTIVE',
   featured: false,
@@ -75,6 +79,9 @@ const order: AdminOrderDetailDto = {
   customerEmail: 'ana@example.com',
   customerPhone: '000',
   totalCents: 12000,
+  subtotalCents: 12000,
+  shippingCents: 0,
+  shipping: null,
   expiresAt: '',
   createdAt: '',
   items: [],
@@ -118,6 +125,24 @@ describe('admin panels', () => {
     await screen.findByRole('status');
     expect(conditionedProduct.condition).toBe(8.5);
     expect(conditionedProduct.note).toBe('Pequena marca na manga');
+  });
+  it('sends weight and measures when saving a product', async () => {
+    mocks.saveProduct.mockResolvedValueOnce(product);
+    render(<ProductEditor product={product} role="OWNER" />);
+    fireEvent.change(screen.getByLabelText('Peso (g)'), { target: { value: '450' } });
+    fireEvent.submit(screen.getByLabelText('Nome').closest('form')!);
+    await screen.findByRole('status');
+    expect(mocks.saveProduct).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({ weightGrams: 450, lengthCm: 30, widthCm: 25, heightCm: 4 }),
+    );
+  });
+  it('rejects a zero weight before calling the API', async () => {
+    render(<ProductEditor product={product} role="OWNER" />);
+    fireEvent.change(screen.getByLabelText('Peso (g)'), { target: { value: '0' } });
+    fireEvent.submit(screen.getByLabelText('Nome').closest('form')!);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(mocks.saveProduct).not.toHaveBeenCalled();
   });
   it('redirects to login when stock update receives 401', async () => {
     mocks.updateStock.mockRejectedValueOnce(new mocks.ApiError(401, 'Sessão expirada'));

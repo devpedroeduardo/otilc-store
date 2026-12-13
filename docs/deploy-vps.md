@@ -123,6 +123,9 @@ Outros comandos: `infra.sh ps`, `infra.sh logs [serviço]`, `infra.sh reload` (r
    `DONO` é o dono do repositório no GitHub, em minúsculas.
 
 3. Abra `infra/vps/stores/minha-loja.env` e preencha o que o script deixa de fora: `MP_ACCESS_TOKEN` e `MP_WEBHOOK_SECRET` (da integração do Mercado Pago dessa loja), e, se for ligar, `EMAIL_PROVIDER=resend` com `RESEND_API_KEY` e `EMAIL_FROM`, e o `SENTRY_DSN`. Digite os valores direto no editor do servidor. Com as `MP_*` vazias a API **não sobe** em produção, de propósito.
+
+   Para o frete, preencha também as variáveis `SHIPPING_*` e `MELHOR_ENVIO_*` do modelo (`infra/vps/stores/example.env`; contrato em [api/frete.md](api/frete.md)). Sem `MELHOR_ENVIO_TOKEN` a loja funciona só com retirada e entrega local. Com o token, a API exige `MELHOR_ENVIO_API_URL` (com `https`, sem padrão), `SHIPPING_ORIGIN_CEP` e `MELHOR_ENVIO_USER_AGENT` (nome da loja e e-mail de contato técnico). Use `https://sandbox.melhorenvio.com.br` até validar a cotação e troque por `https://melhorenvio.com.br` com o token de produção. O token é do dono da loja: digite direto no servidor. Retirada e entrega local só aparecem se `SHIPPING_PICKUP_ADDRESS` e `SHIPPING_LOCAL_CEP_RANGES` (com preço e prazo) estiverem preenchidos; no modelo elas vêm comentadas, então a loja nova sobe sem as duas.
+
 4. Suba:
 
    ```bash

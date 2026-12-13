@@ -18,6 +18,7 @@ import {
 import { DB, type Database } from '../db/client';
 import { orderItems, orders, paymentAlerts, payments, variants } from '../db/schema';
 import { EmailOutboxService } from '../email/email-outbox.service';
+import { toAdminOrderShippingDto } from '../orders/order-shipping';
 import { applyStockEffect, stockEffects, type Tx } from '../orders/order-stock';
 import { PaymentReconciliationService } from '../payments/payment-reconciliation.service';
 
@@ -267,7 +268,11 @@ export class AdminOrdersService {
       customerName: order.customerName,
       customerEmail: order.customerEmail,
       customerPhone: order.customerPhone,
+      // Pedido anterior ao frete (spec-044): o subtotal é o total.
+      subtotalCents: order.subtotalCents ?? order.totalCents,
+      shippingCents: order.shippingCents,
       totalCents: order.totalCents,
+      shipping: toAdminOrderShippingDto(order),
       expiresAt: order.expiresAt.toISOString(),
       createdAt: order.createdAt.toISOString(),
       items,

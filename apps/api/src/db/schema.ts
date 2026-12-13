@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -27,6 +28,9 @@ export const orderStatus = pgEnum('order_status', [
 ]);
 
 export const adminRole = pgEnum('admin_role', ['OWNER', 'STAFF']);
+
+/** Como o pedido chega ao cliente (spec-044). Nulo em pedidos anteriores ao frete. */
+export const shippingMethod = pgEnum('shipping_method', ['pickup', 'local', 'carrier']);
 
 export const paymentStatus = pgEnum('payment_status', [
   'PENDING',
@@ -70,6 +74,12 @@ export const products = pgTable(
     condition: numeric('condition', { precision: 3, scale: 1 }),
     status: productStatus('status').notNull().default('ACTIVE'),
     featured: boolean('featured').notNull().default(false),
+    // Peso e medidas já embalado, para a cotação do frete (spec-044). O default cobre os produtos
+    // que existiam antes da coluna.
+    weightGrams: integer('weight_grams').notNull().default(300),
+    lengthCm: integer('length_cm').notNull().default(30),
+    widthCm: integer('width_cm').notNull().default(25),
+    heightCm: integer('height_cm').notNull().default(4),
     categoryId: integer('category_id')
       .notNull()
       .references(() => categories.id),
@@ -82,6 +92,10 @@ export const products = pgTable(
     check(
       'products_condition_range',
       sql`${t.condition} IS NULL OR ${t.condition} BETWEEN 0 AND 10`,
+    ),
+    check(
+      'products_package_positive',
+      sql`${t.weightGrams} > 0 AND ${t.lengthCm} > 0 AND ${t.widthCm} > 0 AND ${t.heightCm} > 0`,
     ),
   ],
 );
@@ -138,14 +152,77 @@ export const orders = pgTable(
     customerEmail: varchar('customer_email', { length: 160 }).notNull(),
     customerPhone: varchar('customer_phone', { length: 20 }).notNull(),
     totalCents: integer('total_cents').notNull(),
+    // Frete (spec-044): total = subtotal + frete. `subtotal_cents` nulo só em pedido anterior ao
+    // frete (ou gravado pela versão anterior da API durante o deploy): ali o subtotal é o total.
+    subtotalCents: integer('subtotal_cents'),
+    shippingCents: integer('shipping_cents').notNull().default(0),
+    // Cópia da opção escolhida na cotação: o pedido não muda se a cotação ou a env mudarem.
+    shippingMethod: shippingMethod('shipping_method'),
+    shippingService: varchar('shipping_service', { length: 80 }),
+    shippingCarrier: varchar('shipping_carrier', { length: 80 }),
+    shippingDays: integer('shipping_days'),
+    shippingPickupAddress: varchar('shipping_pickup_address', { length: 300 }),
+    // Endereço de entrega (nulo na retirada). Dado pessoal: nunca vai para o log.
+    shipCep: varchar('ship_cep', { length: 8 }),
+    shipStreet: varchar('ship_street', { length: 160 }),
+    shipNumber: varchar('ship_number', { length: 20 }),
+    shipComplement: varchar('ship_complement', { length: 80 }),
+    shipDistrict: varchar('ship_district', { length: 80 }),
+    shipCity: varchar('ship_city', { length: 80 }),
+    shipState: varchar('ship_state', { length: 2 }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index('orders_status_expires_idx').on(t.status, t.expiresAt),
     check('orders_total_positive', sql`${t.totalCents} > 0`),
+    check('orders_shipping_non_negative', sql`${t.shippingCents} >= 0`),
+    check('orders_total_matches', sql`${t.totalCents} = ${t.subtotalCents} + ${t.shippingCents}`),
+    // Sem subtotal (pedido antigo), sem frete.
+    check(
+      'orders_legacy_without_shipping',
+      sql`${t.subtotalCents} IS NOT NULL OR (${t.shippingCents} = 0 AND ${t.shippingMethod} IS NULL)`,
+    ),
+    // CHECK aceita NULL como verdadeiro: cada coluna obrigatória tem IS NOT NULL explícito.
+    check(
+      'orders_shipping_complete',
+      sql`${t.shippingMethod} IS NULL OR (${t.subtotalCents} IS NOT NULL AND ${t.shippingService} IS NOT NULL AND ${t.shippingDays} IS NOT NULL AND ${t.shippingDays} >= 0)`,
+    ),
+    check(
+      'orders_shipping_destination',
+      sql`${t.shippingMethod} IS NULL
+        OR (${t.shippingMethod} = 'pickup' AND ${t.shippingPickupAddress} IS NOT NULL AND ${t.shipCep} IS NULL)
+        OR (${t.shippingMethod} <> 'pickup' AND ${t.shipCep} IS NOT NULL AND ${t.shipCep} ~ '^[0-9]{8}$'
+          AND ${t.shipStreet} IS NOT NULL AND ${t.shipNumber} IS NOT NULL AND ${t.shipDistrict} IS NOT NULL
+          AND ${t.shipCity} IS NOT NULL AND ${t.shipState} IS NOT NULL AND ${t.shipState} ~ '^[A-Z]{2}$')`,
+    ),
   ],
 );
+
+/**
+ * Cotação de frete gravada pela API (spec-044). O checkout manda só o id e o da opção; o preço
+ * do frete sai daqui, nunca do navegador. `cart_hash` é o SHA-256 das linhas `variantId:quantidade`
+ * somadas e ordenadas: o pedido precisa ter exatamente o carrinho cotado.
+ */
+export const shippingQuotes = pgTable(
+  'shipping_quotes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    cep: varchar('cep', { length: 8 }).notNull(),
+    cartHash: varchar('cart_hash', { length: 64 }).notNull(),
+    // Lista de ShippingOptionDto (packages/shared/src/shipping.ts), validada de novo ao ler.
+    options: jsonb('options').notNull(),
+    carrierQuoteFailed: boolean('carrier_quote_failed').notNull().default(false),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('shipping_quotes_expires_idx').on(t.expiresAt),
+    check('shipping_quotes_cep_digits', sql`${t.cep} ~ '^[0-9]{8}$'`),
+    check('shipping_quotes_cart_hash_hex', sql`${t.cartHash} ~ '^[0-9a-f]{64}$'`),
+    check('shipping_quotes_options_array', sql`jsonb_typeof(${t.options}) = 'array'`),
+  ],
+).enableRLS();
 
 export const orderItems = pgTable(
   'order_items',

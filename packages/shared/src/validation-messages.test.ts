@@ -10,6 +10,7 @@ import {
   adminVariantInputSchema,
   catalogQuerySchema,
   checkoutSchema,
+  shippingQuoteRequestSchema,
 } from './index';
 
 /**
@@ -20,6 +21,7 @@ import {
 
 const customer = { name: 'Ana Souza', email: 'ana@example.com', phone: '+5585999990000' };
 const item = { variantId: 'v1', quantity: 1 };
+const shipping = { quoteId: '7f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f', optionId: 'pickup' };
 const product = {
   slug: 'camiseta-veja-alem',
   name: 'Camiseta Veja Além',
@@ -28,6 +30,10 @@ const product = {
   status: 'ACTIVE',
   featured: false,
   categorySlug: 'camisetas',
+  weightGrams: 300,
+  lengthCm: 30,
+  widthCm: 25,
+  heightCm: 4,
 };
 const variant = { sku: 'CAM-VA-P', size: 'P', stock: 3 };
 const login = { email: 'ana@example.com', password: 'teste-senha-longa' };
@@ -70,30 +76,31 @@ const cases: [
     [
       { field: 'items', message: 'Required' },
       { field: 'customer', message: 'Required' },
+      { field: 'shipping', message: 'Required' },
     ],
   ],
   [
     'checkout: carrinho vazio',
     checkoutSchema,
-    { items: [], customer },
+    { items: [], customer, shipping },
     [{ field: 'items', message: 'O carrinho está vazio.' }],
   ],
   [
     'checkout: carrinho grande demais',
     checkoutSchema,
-    { items: Array(31).fill(item), customer },
+    { items: Array(31).fill(item), customer, shipping },
     [{ field: 'items', message: 'Array must contain at most 30 element(s)' }],
   ],
   [
     'checkout: items não é lista',
     checkoutSchema,
-    { items: 'a', customer },
+    { items: 'a', customer, shipping },
     [{ field: 'items', message: 'Expected array, received string' }],
   ],
   [
     'checkout: item com campos vazios e quantidade zero',
     checkoutSchema,
-    { items: [{ variantId: '', quantity: 0 }], customer },
+    { items: [{ variantId: '', quantity: 0 }], customer, shipping },
     [
       { field: 'items.0.variantId', message: 'String must contain at least 1 character(s)' },
       { field: 'items.0.quantity', message: 'Number must be greater than or equal to 1' },
@@ -102,7 +109,7 @@ const cases: [
   [
     'checkout: item sem campos',
     checkoutSchema,
-    { items: [{}], customer },
+    { items: [{}], customer, shipping },
     [
       { field: 'items.0.variantId', message: 'Required' },
       { field: 'items.0.quantity', message: 'Required' },
@@ -118,6 +125,7 @@ const cases: [
         { ...item, quantity: '2' },
       ],
       customer,
+      shipping,
     },
     [
       { field: 'items.0.quantity', message: 'Number must be less than or equal to 10' },
@@ -134,6 +142,7 @@ const cases: [
         { ...item, variantId: 7 },
       ],
       customer,
+      shipping,
     },
     [
       { field: 'items.0.variantId', message: 'String must contain at most 64 character(s)' },
@@ -143,7 +152,7 @@ const cases: [
   [
     'checkout: cliente com campos inválidos',
     checkoutSchema,
-    { items: [item], customer: { name: ' A ', email: 'x', phone: '123' } },
+    { items: [item], customer: { name: ' A ', email: 'x', phone: '123' }, shipping },
     [
       { field: 'customer.name', message: 'String must contain at least 2 character(s)' },
       { field: 'customer.email', message: 'E-mail inválido.' },
@@ -156,6 +165,7 @@ const cases: [
     {
       items: [item],
       customer: { ...customer, name: 'a'.repeat(121), email: 'a'.repeat(150) + '@example.com' },
+      shipping,
     },
     [
       { field: 'customer.name', message: 'String must contain at most 120 character(s)' },
@@ -165,13 +175,13 @@ const cases: [
   [
     'checkout: cliente nulo',
     checkoutSchema,
-    { items: [item], customer: null },
+    { items: [item], customer: null, shipping },
     [{ field: 'customer', message: 'Expected object, received null' }],
   ],
   [
     'checkout: cliente com tipos errados',
     checkoutSchema,
-    { items: [item], customer: { name: 1, email: true, phone: [] } },
+    { items: [item], customer: { name: 1, email: true, phone: [] }, shipping },
     [
       { field: 'customer.name', message: 'Expected string, received number' },
       { field: 'customer.email', message: 'Expected string, received boolean' },
@@ -301,6 +311,70 @@ const cases: [
       { field: 'status', message: 'Required' },
       { field: 'featured', message: 'Required' },
       { field: 'categorySlug', message: 'Required' },
+      { field: 'weightGrams', message: 'Required' },
+      { field: 'lengthCm', message: 'Required' },
+      { field: 'widthCm', message: 'Required' },
+      { field: 'heightCm', message: 'Required' },
+    ],
+  ],
+  [
+    'produto: peso e medidas inválidos',
+    adminProductInputSchema,
+    { ...product, weightGrams: 0, lengthCm: -1, widthCm: 2.5, heightCm: 201 },
+    [
+      { field: 'weightGrams', message: 'Number must be greater than 0' },
+      { field: 'lengthCm', message: 'Number must be greater than 0' },
+      { field: 'widthCm', message: 'Expected integer, received float' },
+      { field: 'heightCm', message: 'Number must be less than or equal to 200' },
+    ],
+  ],
+  [
+    'checkout: frete com cotação e opção inválidas',
+    checkoutSchema,
+    { items: [item], customer, shipping: { quoteId: 'abc', optionId: 'carrier:x' } },
+    [
+      { field: 'shipping.quoteId', message: 'Cotação de frete inválida.' },
+      { field: 'shipping.optionId', message: 'Opção de frete inválida.' },
+      { field: 'shipping.address', message: 'Informe o endereço de entrega.' },
+    ],
+  ],
+  [
+    'checkout: entrega sem endereço',
+    checkoutSchema,
+    { items: [item], customer, shipping: { ...shipping, optionId: 'carrier:1' } },
+    [{ field: 'shipping.address', message: 'Informe o endereço de entrega.' }],
+  ],
+  [
+    'checkout: endereço com campos inválidos',
+    checkoutSchema,
+    {
+      items: [item],
+      customer,
+      shipping: {
+        ...shipping,
+        optionId: 'local',
+        address: { cep: '123', street: '', number: '', district: 'C', city: 'X', state: 'XX' },
+      },
+    },
+    [
+      { field: 'shipping.address.cep', message: 'CEP inválido.' },
+      { field: 'shipping.address.street', message: 'String must contain at least 2 character(s)' },
+      { field: 'shipping.address.number', message: 'String must contain at least 1 character(s)' },
+      {
+        field: 'shipping.address.district',
+        message: 'String must contain at least 2 character(s)',
+      },
+      { field: 'shipping.address.city', message: 'String must contain at least 2 character(s)' },
+      { field: 'shipping.address.state', message: 'UF inválida.' },
+    ],
+  ],
+  [
+    'cotação de frete: CEP inválido e carrinho vazio',
+    shippingQuoteRequestSchema,
+    { cep: '6201', items: [] },
+    [
+      { field: 'cep', message: 'CEP inválido.' },
+      { field: 'items', message: 'O carrinho está vazio.' },
     ],
   ],
   [

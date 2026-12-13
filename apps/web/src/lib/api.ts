@@ -3,6 +3,7 @@ import {
   pixErrorResponseSchema,
   type CatalogSort,
   type CategoryDto,
+  type OrderDto,
   type Paginated,
   type PixChargeDto,
   type PixErrorCode,
@@ -48,6 +49,18 @@ export function getProducts(params: {
 
 export function getProduct(slug: string): Promise<ProductDetailDto> {
   return get(`/products/${encodeURIComponent(slug)}`);
+}
+
+/** Pedido para o resumo da página do pedido. Sempre fresco: o status e o frete não podem vir de cache. */
+export async function getOrder(id: string): Promise<OrderDto | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/orders/${encodeURIComponent(id)}`, {
+      cache: 'no-store',
+    });
+    return res.status === 200 ? ((await res.json()) as OrderDto) : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------

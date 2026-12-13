@@ -11,6 +11,10 @@ export interface AdminProductRow {
   condition: string | null;
   status: AdminProductDto['status'];
   featured: boolean;
+  weightGrams: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
   createdAt: Date;
   updatedAt: Date;
   category: { slug: string; name: string };
@@ -35,6 +39,10 @@ export function toAdminProduct(row: AdminProductRow): AdminProductDto {
     condition: row.condition === null ? null : Number(row.condition),
     status: row.status,
     featured: row.featured,
+    weightGrams: row.weightGrams,
+    lengthCm: row.lengthCm,
+    widthCm: row.widthCm,
+    heightCm: row.heightCm,
     category: { slug: row.category.slug, name: row.category.name },
     images: [...row.images]
       .sort((a, b) => a.position - b.position)

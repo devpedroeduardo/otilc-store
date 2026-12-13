@@ -1267,6 +1267,77 @@ em,
 .panel.sticky {
   position: sticky;
   top: 92px;
+  /* O formulário cresce com o endereço de entrega: rola dentro do painel em vez de cortar. */
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+}
+.shipping {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.shipping legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+.shipping-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.shipping-option {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.shipping-option.on {
+  border-color: var(--bone);
+}
+.shipping-option .what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+}
+.shipping-option .price {
+  font-family: var(--f-mono);
+}
+.shipping-address {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.shipping-address h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.sums {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.total-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.total-line dt,
+.total-line dd {
+  margin: 0;
+}
+.total-line dd {
+  font-family: var(--f-mono);
 }
 .total {
   display: flex;

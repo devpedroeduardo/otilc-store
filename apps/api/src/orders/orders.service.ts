@@ -11,7 +11,9 @@ import type { CheckoutInput, OrderDto } from '@otilc/shared';
 import { ENV, type Env } from '../config/env';
 import { DB, type Database } from '../db/client';
 import { orderItems, orders, products, variants } from '../db/schema';
+import { ShippingService } from '../shipping/shipping.service';
 import { lockOrder } from './lock-order';
+import { orderShippingColumns, toOrderShippingDto } from './order-shipping';
 
 @Injectable()
 export class OrdersService {
@@ -20,6 +22,7 @@ export class OrdersService {
   constructor(
     @Inject(DB) private readonly db: Database,
     @Inject(ENV) private readonly env: Env,
+    @Inject(ShippingService) private readonly shipping: ShippingService,
   ) {}
 
   /**
@@ -28,11 +31,14 @@ export class OrdersService {
    * A reserva usa um UPDATE condicional (`stock - reserved >= quantidade`). O Postgres trava a
    * linha da variação durante o UPDATE, então duas compras simultâneas da última unidade não
    * passam as duas: a segunda encontra a condição falsa e o pedido é recusado com 409.
-   * O preço vem sempre do banco, nunca do navegador.
+   * O preço vem sempre do banco, nunca do navegador. O frete sai da cotação gravada pela API,
+   * conferida antes da transação (só leitura no banco, sem chamada externa): cotação que não
+   * serve é `409` e nenhum estoque é reservado.
    */
   async create(input: CheckoutInput): Promise<OrderDto> {
     // Mesma ordem de trava do painel e do job de expiração (evita deadlock).
     const items = lockOrder(input.items);
+    const shipping = await this.shipping.resolveForOrder(input.shipping, items);
 
     const created = await this.db.transaction(async (tx) => {
       const found = await tx
@@ -90,7 +96,9 @@ export class OrdersService {
           quantity: item.quantity,
         };
       });
-      const totalCents = lines.reduce((sum, l) => sum + l.unitPriceCents * l.quantity, 0);
+      const subtotalCents = lines.reduce((sum, l) => sum + l.unitPriceCents * l.quantity, 0);
+      const shippingCents = shipping.priceCents;
+      const totalCents = subtotalCents + shippingCents;
       const expiresAt = new Date(Date.now() + this.env.ORDER_HOLD_MINUTES * 60_000);
 
       const [order] = await tx
@@ -99,7 +107,10 @@ export class OrdersService {
           customerName: input.customer.name,
           customerEmail: input.customer.email.toLowerCase(),
           customerPhone: input.customer.phone,
+          subtotalCents,
+          shippingCents,
           totalCents,
+          ...orderShippingColumns(shipping),
           expiresAt,
         })
         .returning();
@@ -110,7 +121,10 @@ export class OrdersService {
         id: order.id,
         number: order.number,
         status: order.status,
+        subtotalCents,
+        shippingCents,
         totalCents,
+        shipping: toOrderShippingDto(order),
         expiresAt: expiresAt.toISOString(),
         items: lines,
       };
@@ -130,7 +144,11 @@ export class OrdersService {
       id: order.id,
       number: order.number,
       status: order.status,
+      // Pedido anterior ao frete (spec-044): o subtotal é o total.
+      subtotalCents: order.subtotalCents ?? order.totalCents,
+      shippingCents: order.shippingCents,
       totalCents: order.totalCents,
+      shipping: toOrderShippingDto(order),
       expiresAt: order.expiresAt.toISOString(),
       items: order.items.map(({ variantId, productName, size, unitPriceCents, quantity }) => ({
         variantId,

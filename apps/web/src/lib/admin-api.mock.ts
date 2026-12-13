@@ -34,6 +34,10 @@ const products: AdminProductDto[] = [
     description: 'Algodão 100%.',
     note: null,
     priceCents: 12990,
+    weightGrams: 300,
+    lengthCm: 30,
+    widthCm: 25,
+    heightCm: 4,
     condition: null,
     status: 'ACTIVE',
     featured: true,
@@ -89,7 +93,25 @@ const orders: AdminOrderDetailDto[] = [
     customerName: 'Ana Souza',
     customerEmail: 'ana@example.com',
     customerPhone: '+5585999990000',
-    totalCents: 25980,
+    totalCents: 28359,
+    subtotalCents: 25980,
+    shippingCents: 2379,
+    shipping: {
+      method: 'carrier',
+      serviceName: 'PAC',
+      carrierName: 'Correios',
+      deliveryDays: 9,
+      pickupAddress: null,
+      address: {
+        cep: '62010000',
+        street: 'Rua de Exemplo',
+        number: '100',
+        complement: null,
+        district: 'Centro',
+        city: 'Cidade Exemplo',
+        state: 'CE',
+      },
+    },
     expiresAt: '2026-10-08T12:30:00.000Z',
     createdAt: '2026-10-08T12:00:00.000Z',
     items: [
@@ -114,6 +136,9 @@ orders.push(
     customerName: 'Bruno Lima',
     customerEmail: 'bruno@example.com',
     totalCents: 70000,
+    subtotalCents: 70000,
+    shippingCents: 0,
+    shipping: null,
     createdAt: '2026-10-07T18:20:00.000Z',
     items: [
       {
@@ -134,6 +159,9 @@ orders.push(
     customerName: 'Carla Mendes',
     customerEmail: 'carla@example.com',
     totalCents: 18000,
+    subtotalCents: 18000,
+    shippingCents: 0,
+    shipping: null,
     createdAt: '2026-10-06T10:05:00.000Z',
     items: [
       {

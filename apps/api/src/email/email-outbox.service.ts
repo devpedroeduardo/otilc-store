@@ -8,6 +8,7 @@ import type { Tx } from '../orders/order-stock';
 import { reconciliationDelayMs } from '../payments/reconciliation-backoff';
 import { skipIfRunning } from '../payments/skip-if-running';
 import { EMAIL_SENDER, EmailSendError, type EmailSender } from './email-sender';
+import { toOrderShippingDto } from '../orders/order-shipping';
 import { renderOrderConfirmation } from './order-confirmation.template';
 
 /** Tentativas de envio de um e-mail antes de a linha virar `failed`. */
@@ -184,15 +185,7 @@ export class EmailOutboxService implements OnModuleInit, OnApplicationShutdown {
   }
 
   private async compose(orderId: string) {
-    const [order] = await this.db
-      .select({
-        number: orders.number,
-        customerName: orders.customerName,
-        customerEmail: orders.customerEmail,
-        totalCents: orders.totalCents,
-      })
-      .from(orders)
-      .where(eq(orders.id, orderId));
+    const [order] = await this.db.select().from(orders).where(eq(orders.id, orderId));
     const items = await this.db
       .select({
         productName: orderItems.productName,
@@ -208,7 +201,11 @@ export class EmailOutboxService implements OnModuleInit, OnApplicationShutdown {
       brandName: brandConfig(this.env).name,
       number: order.number,
       customerName: order.customerName,
+      // Pedido anterior ao frete (spec-044): o subtotal é o total.
+      subtotalCents: order.subtotalCents ?? order.totalCents,
+      shippingCents: order.shippingCents,
       totalCents: order.totalCents,
+      shipping: toOrderShippingDto(order),
       items,
       storeUrl: this.env.WEB_ORIGIN,
       contact: replyTo,

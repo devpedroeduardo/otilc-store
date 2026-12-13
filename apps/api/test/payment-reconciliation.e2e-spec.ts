@@ -41,6 +41,7 @@ import {
   type MercadoPagoMock,
 } from './pix-setup';
 import { resetData, teardownTestApp, TEST_DATABASE_URL, type TestContext } from './setup';
+import { withShipping } from './shipping-setup';
 
 const customer = { name: 'Bia Lima', email: 'bia@example.com', phone: '+5585999990001' };
 
@@ -116,7 +117,7 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
     const res = await http()
       .post('/api/orders')
       .set('X-Forwarded-For', nextIp())
-      .send({ items: [{ variantId, quantity: 1 }], customer })
+      .send(await withShipping(ctx.db, { items: [{ variantId, quantity: 1 }], customer }))
       .expect(201);
     const orderId = (res.body as { id: string }).id;
     await http().post(`/api/orders/${orderId}/pix`).set('X-Forwarded-For', nextIp()).expect(201);
@@ -1719,7 +1720,7 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
       await http()
         .post('/api/orders')
         .set('X-Forwarded-For', nextIp())
-        .send({ items: [{ variantId: v.id, quantity: 1 }], customer })
+        .send(await withShipping(ctx.db, { items: [{ variantId: v.id, quantity: 1 }], customer }))
         .expect(201);
       const rejected = await orderWithPix(v.id);
       await ctx.db
@@ -1864,7 +1865,7 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
       const res = await http()
         .post('/api/orders')
         .set('X-Forwarded-For', nextIp())
-        .send({ items: [{ variantId: v.id, quantity: 1 }], customer })
+        .send(await withShipping(ctx.db, { items: [{ variantId: v.id, quantity: 1 }], customer }))
         .expect(201);
       const rejected = await orderWithPix(v.id);
       await ctx.db
@@ -2049,7 +2050,7 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
         const res = await http()
           .post('/api/orders')
           .set('X-Forwarded-For', nextIp())
-          .send({ items: [{ variantId: v.id, quantity: 1 }], customer })
+          .send(await withShipping(ctx.db, { items: [{ variantId: v.id, quantity: 1 }], customer }))
           .expect(201);
         const orderId = (res.body as { id: string }).id;
         const real = mp.createSpy.getMockImplementation()!;
@@ -2082,7 +2083,7 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
       const res = await http()
         .post('/api/orders')
         .set('X-Forwarded-For', nextIp())
-        .send({ items: [{ variantId: v.id, quantity: 1 }], customer })
+        .send(await withShipping(ctx.db, { items: [{ variantId: v.id, quantity: 1 }], customer }))
         .expect(201);
       const orderId = (res.body as { id: string }).id;
       const real = mp.createSpy.getMockImplementation()!;
@@ -2112,7 +2113,7 @@ describe('Conciliação do Pix e cancelamento no Mercado Pago (integração, pro
       const res = await http()
         .post('/api/orders')
         .set('X-Forwarded-For', nextIp())
-        .send({ items: [{ variantId: v.id, quantity: 1 }], customer })
+        .send(await withShipping(ctx.db, { items: [{ variantId: v.id, quantity: 1 }], customer }))
         .expect(201);
       const orderId = (res.body as { id: string }).id;
       const real = mp.createSpy.getMockImplementation()!;
@@ -2625,18 +2626,15 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
     return dir;
   }
 
+  // Em SQL: o insert do Drizzle cita todas as colunas do schema.ts, inclusive as das migrações
+  // seguintes (ex.: o frete da 0009), que o banco montado só até a migração N ainda não tem.
   async function insertOrder(db: ReturnType<typeof createDatabase>['db']) {
-    const [order] = await db
-      .insert(orders)
-      .values({
-        customerName: customer.name,
-        customerEmail: customer.email,
-        customerPhone: customer.phone,
-        totalCents: 1000,
-        expiresAt: new Date(),
-      })
-      .returning({ id: orders.id });
-    return order;
+    const { rows } = await db.execute<{ id: string }>(sql`
+      INSERT INTO orders (customer_name, customer_email, customer_phone, total_cents, expires_at)
+      VALUES (${customer.name}, ${customer.email}, ${customer.phone}, 1000, now())
+      RETURNING id
+    `);
+    return rows[0];
   }
 
   async function recreateScratch() {
@@ -2664,16 +2662,7 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
     const { db, pool } = createDatabase(scratchUrl());
     try {
       await migrate(db, { migrationsFolder: dir });
-      const [order] = await db
-        .insert(orders)
-        .values({
-          customerName: customer.name,
-          customerEmail: customer.email,
-          customerPhone: customer.phone,
-          totalCents: 1000,
-          expiresAt: new Date(),
-        })
-        .returning({ id: orders.id });
+      const order = await insertOrder(db);
       // Em SQL: o insert do Drizzle cita todas as colunas do schema.ts, inclusive as da 0006.
       await db.execute(sql`
         INSERT INTO payments (order_id, provider_payment_id, status, amount_cents, expires_at, alert)
@@ -2812,7 +2801,7 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
     }
   });
 
-  it('banco limpo: db:migrate aplica da 0000 à 0008 de uma vez e o alerta novo é gravável', async () => {
+  it('banco limpo: db:migrate aplica da 0000 à 0009 de uma vez e o alerta novo é gravável', async () => {
     await recreateScratch();
     await runMigrations(scratchUrl());
     const { db, pool } = createDatabase(scratchUrl());
@@ -2820,7 +2809,7 @@ describe('migrações 0005 (histórico de alertas) e 0006 (backoff da conciliaç
       const { rows: applied } = await db.execute<{ total: number }>(
         sql`SELECT count(*)::int AS total FROM drizzle.__drizzle_migrations`,
       );
-      expect(applied).toEqual([{ total: 9 }]);
+      expect(applied).toEqual([{ total: 10 }]);
       const order = await insertOrder(db);
       const [payment] = await db
         .insert(payments)

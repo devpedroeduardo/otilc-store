@@ -7,6 +7,7 @@ import {
   type ProductImageDto,
 } from './catalog';
 import type { OrderStatus } from './checkout';
+import { dimensionCmSchema, weightGramsSchema, type AdminOrderShippingDto } from './shipping';
 
 // ---------------------------------------------------------------------------
 // Autenticação e papéis (ADR 0002)
@@ -74,6 +75,11 @@ export const adminProductInputSchema = z.object({
   status: productStatusSchema,
   featured: z.boolean(),
   categorySlug: slugSchema.max(40),
+  /** Peso e medidas já embalado, usados na cotação do frete (spec-044). */
+  weightGrams: weightGramsSchema,
+  lengthCm: dimensionCmSchema,
+  widthCm: dimensionCmSchema,
+  heightCm: dimensionCmSchema,
 });
 export type AdminProductInput = z.infer<typeof adminProductInputSchema>;
 
@@ -125,6 +131,10 @@ export interface AdminProductDto {
   condition: number | null;
   status: z.infer<typeof productStatusSchema>;
   featured: boolean;
+  weightGrams: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
   category: CategoryDto;
   images: ProductImageDto[];
   variants: AdminVariantDto[];
@@ -194,5 +204,9 @@ export interface AdminOrderItemDto {
 export interface AdminOrderDetailDto extends Omit<AdminOrderListItemDto, 'itemCount'> {
   customerEmail: string;
   customerPhone: string;
+  subtotalCents: number;
+  shippingCents: number;
+  /** `null` em pedidos anteriores ao frete (spec-044). */
+  shipping: AdminOrderShippingDto | null;
   items: AdminOrderItemDto[];
 }

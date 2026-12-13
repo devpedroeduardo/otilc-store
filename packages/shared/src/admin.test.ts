@@ -23,6 +23,10 @@ const product = {
   status: 'ACTIVE',
   featured: false,
   categorySlug: 'camisetas',
+  weightGrams: 300,
+  lengthCm: 30,
+  widthCm: 25,
+  heightCm: 4,
 };
 
 test('login normaliza o e-mail com espaços e maiúsculas', () => {
@@ -127,4 +131,24 @@ test('consulta de pedidos converte a paginação e valida o status', () => {
   });
   assert.equal(adminOrderQuerySchema.safeParse({ status: 'paid' }).success, false);
   assert.equal(adminOrderStatusUpdateSchema.safeParse({ status: 'REFUNDED' }).success, false);
+});
+
+test('produto: peso e medidas inteiros e maiores que zero (spec-044)', () => {
+  assert.equal(adminProductInputSchema.safeParse(product).success, true);
+  for (const field of ['weightGrams', 'lengthCm', 'widthCm', 'heightCm'] as const) {
+    for (const value of [0, -1, 1.5, undefined]) {
+      assert.equal(
+        adminProductInputSchema.safeParse({ ...product, [field]: value }).success,
+        false,
+        `${field}=${value}`,
+      );
+    }
+  }
+  assert.equal(
+    adminProductInputSchema.safeParse({ ...product, weightGrams: 30_001 }).success,
+    false,
+  );
+  assert.equal(adminProductInputSchema.safeParse({ ...product, heightCm: 201 }).success, false);
+  assert.deepEqual(adminProductPatchSchema.parse({ weightGrams: 450 }), { weightGrams: 450 });
+  assert.equal(adminProductPatchSchema.safeParse({ lengthCm: 0 }).success, false);
 });

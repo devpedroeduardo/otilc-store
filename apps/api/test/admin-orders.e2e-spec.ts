@@ -9,6 +9,16 @@ import { SESSION_COOKIE } from '../src/admin-auth/session-token';
 import { orders, payments, products, variants } from '../src/db/schema';
 import { OrdersService } from '../src/orders/orders.service';
 import { resetData, setupTestApp, teardownTestApp, type TestContext } from './setup';
+import { PICKUP_OPTION, withShipping } from './shipping-setup';
+
+/** Frete da retirada como o detalhe do pedido o devolve (spec-044). */
+const PICKUP_OPTION_SHIPPING = {
+  method: PICKUP_OPTION.method,
+  serviceName: PICKUP_OPTION.serviceName,
+  carrierName: null,
+  deliveryDays: PICKUP_OPTION.deliveryDays,
+  pickupAddress: PICKUP_OPTION.pickupAddress,
+};
 
 const WEB_ORIGIN = 'http://localhost:3000';
 const PASSWORD = randomBytes(24).toString('base64url');
@@ -66,7 +76,7 @@ describe('Admin: pedidos e mudança de status (integração com Postgres)', () =
     const res = await http()
       .post('/api/orders')
       .set('X-Forwarded-For', nextIp())
-      .send({ items, customer })
+      .send(await withShipping(ctx.db, { items, customer }))
       .expect(201);
     return res.body.id;
   }
@@ -148,7 +158,10 @@ describe('Admin: pedidos e mudança de status (integração com Postgres)', () =
         customerName: customer.name,
         customerEmail: customer.email,
         customerPhone: customer.phone,
+        subtotalCents: v.price * 2,
+        shippingCents: 0,
         totalCents: v.price * 2,
+        shipping: { ...PICKUP_OPTION_SHIPPING, address: null },
         expiresAt: expect.any(String),
         createdAt: expect.any(String),
         items: [

@@ -38,12 +38,27 @@ export async function createOrder(
   slug: string,
 ): Promise<{ id: string; number: number }> {
   const variant = await variantOf(slug);
+  const items = [{ variantId: variant.id, quantity: 1 }];
+  // O frete é obrigatório: cota o carrinho e escolhe a retirada, que não pede endereço.
+  const quote = await request.post(`${API_URL}/api/shipping/quotes`, {
+    data: { cep: '62010-000', items },
+  });
+  expect(quote.status()).toBe(201);
+  const { quoteId } = (await quote.json()) as { quoteId: string };
   const response = await request.post(`${API_URL}/api/orders`, {
     data: {
-      items: [{ variantId: variant.id, quantity: 1 }],
+      items,
       customer: { name: 'Bruno Lima', email: 'bruno@example.com', phone: '+5585988880000' },
+      shipping: { quoteId, optionId: 'pickup' },
     },
   });
   expect(response.status()).toBe(201);
   return (await response.json()) as { id: string; number: number };
+}
+
+/** No carrinho: informa o CEP, calcula o frete e escolhe a opção pelo nome (ex.: /Retirada/). */
+export async function chooseShipping(page: Page, option: RegExp, cep = '62010-000'): Promise<void> {
+  await page.getByLabel('CEP de entrega').fill(cep);
+  await page.getByRole('button', { name: 'Calcular frete' }).click();
+  await page.getByRole('radio', { name: option }).check();
 }

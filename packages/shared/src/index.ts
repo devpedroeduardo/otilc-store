@@ -2,6 +2,7 @@ export * from './zod-compat';
 export * from './money';
 export * from './catalog';
 export * from './checkout';
+export * from './shipping';
 export * from './admin';
 export * from './payments';
 export * from './alerts';

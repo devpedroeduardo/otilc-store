@@ -5,6 +5,8 @@ import {
   assertE2EDatabaseUrl,
   E2E_BRAND,
   E2E_DATABASE_URL,
+  STUB_PORT,
+  STUB_URL,
   WEB_PORT,
   WEB_URL,
 } from './e2e/support/env';
@@ -40,6 +42,13 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
+      // Stub do Melhor Envio e do ViaCEP (spec-044): o E2E nunca chama o provedor de verdade.
+      command: 'npx tsx e2e/support/stub-server.ts',
+      url: `http://127.0.0.1:${STUB_PORT}/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
       // tsx direto (sem --env-file): o apps/api/.env de desenvolvimento não entra em jogo.
       command: 'npx tsx src/db/migrate.ts && npx tsx src/main.ts',
       cwd: './apps/api',
@@ -53,6 +62,19 @@ export default defineConfig({
         WEB_ORIGIN: WEB_URL,
         ORDER_HOLD_MINUTES: '30',
         STORE_BRAND: E2E_BRAND,
+        // Frete (spec-044): tudo fictício e apontando para o stub local.
+        MELHOR_ENVIO_TOKEN: 'token-ficticio-e2e',
+        MELHOR_ENVIO_API_URL: STUB_URL,
+        MELHOR_ENVIO_USER_AGENT: 'Loja E2E (frete@example.com)',
+        VIACEP_API_URL: STUB_URL,
+        SHIPPING_ORIGIN_CEP: '60000000',
+        SHIPPING_CARRIER_SERVICES: '1,2,3',
+        SHIPPING_HANDLING_DAYS: '2',
+        SHIPPING_PICKUP_ADDRESS: 'Rua de Exemplo, 100, Centro, Cidade Exemplo (CE)',
+        SHIPPING_PICKUP_DAYS: '1',
+        SHIPPING_LOCAL_CEP_RANGES: '62000000-62099999',
+        SHIPPING_LOCAL_PRICE_CENTS: '1000',
+        SHIPPING_LOCAL_DAYS: '2',
       },
     },
     {

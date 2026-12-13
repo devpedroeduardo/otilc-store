@@ -3,6 +3,8 @@ import { adminProductInputSchema, catalogQuerySchema, checkoutSchema } from '@ot
 import { z } from 'zod';
 import { ZodValidationPipe } from './zod-validation.pipe';
 
+const shipping = { quoteId: '7f1c2d4e-8a9b-4c3d-9e2f-1a2b3c4d5e6f', optionId: 'pickup' };
+
 /** Captura a exceção lançada pelo pipe para conferir status e corpo exatos da resposta 400. */
 function rejection(pipe: ZodValidationPipe<unknown>, value: unknown): BadRequestException {
   try {
@@ -19,6 +21,7 @@ describe('ZodValidationPipe', () => {
     const err = rejection(new ZodValidationPipe(checkoutSchema), {
       items: [{ variantId: '', quantity: 1.5 }],
       customer: { name: 'A', email: 'x', phone: '123' },
+      shipping,
     });
     expect(err.getStatus()).toBe(400);
     expect(err.getResponse()).toEqual({
@@ -41,6 +44,10 @@ describe('ZodValidationPipe', () => {
       condition: null,
       status: 'X',
       categorySlug: 'camisetas',
+      weightGrams: 300,
+      lengthCm: 30,
+      widthCm: 25,
+      heightCm: 4,
     });
     expect(err.getResponse()).toEqual({
       message: 'Dados inválidos.',
@@ -77,8 +84,13 @@ describe('ZodValidationPipe', () => {
       pipe.transform({
         items: [{ variantId: 'v1', quantity: 1, priceCents: 1 }],
         customer,
+        shipping: { ...shipping, priceCents: 1 },
         totalCents: 1,
       }),
-    ).toEqual({ items: [{ variantId: 'v1', quantity: 1 }], customer });
+    ).toEqual({
+      items: [{ variantId: 'v1', quantity: 1 }],
+      customer,
+      shipping: { ...shipping, address: null },
+    });
   });
 });

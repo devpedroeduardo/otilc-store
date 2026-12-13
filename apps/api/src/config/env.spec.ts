@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { brandConfig, emailConfig, loadEnv, pixConfig } from './env';
+import { brandConfig, emailConfig, loadEnv, pixConfig, shippingConfig } from './env';
 
 const DATABASE_URL = 'postgres://u@localhost:5432/db';
 // Valores gerados na hora: nenhum segredo real no teste.
@@ -300,6 +300,170 @@ describe('loadEnv', () => {
         expect((err as Error).message).toMatch(/EMAIL_FROM/);
         expect((err as Error).message).not.toContain(resendKey);
       }
+    });
+  });
+
+  describe('frete (spec-044)', () => {
+    // Token gerado na hora: nenhum segredo real no teste.
+    const token = `teste-${randomBytes(24).toString('hex')}`;
+    const carrier = {
+      MELHOR_ENVIO_TOKEN: token,
+      MELHOR_ENVIO_API_URL: 'https://sandbox.melhorenvio.com.br',
+      MELHOR_ENVIO_USER_AGENT: 'Loja Exemplo (frete@example.com)',
+      SHIPPING_ORIGIN_CEP: '01001-000',
+    };
+
+    it('sem nada configurado: sem transportadora, retirada nem entrega local; padrões aplicados', () => {
+      const config = shippingConfig(loadEnv({ DATABASE_URL }));
+      expect(config).toEqual({
+        handlingDays: 2,
+        viaCepUrl: 'https://viacep.com.br',
+        carrier: null,
+        pickup: null,
+        local: null,
+      });
+    });
+
+    it('com token: URL da env, CEP de origem sem hífen e serviços 1,2,3', () => {
+      const config = shippingConfig(loadEnv({ DATABASE_URL, ...carrier }));
+      expect(config.carrier).toEqual({
+        token,
+        apiUrl: 'https://sandbox.melhorenvio.com.br',
+        userAgent: 'Loja Exemplo (frete@example.com)',
+        originCep: '01001000',
+        services: [1, 2, 3],
+      });
+    });
+
+    it('URL base sem barra final; serviços sem repetição', () => {
+      const env = loadEnv({
+        DATABASE_URL,
+        ...carrier,
+        MELHOR_ENVIO_API_URL: 'http://127.0.0.1:3337/',
+        VIACEP_API_URL: 'http://127.0.0.1:3337',
+        SHIPPING_CARRIER_SERVICES: ' 2, 1 ,2 ',
+      });
+      const config = shippingConfig(env);
+      expect(config.carrier?.apiUrl).toBe('http://127.0.0.1:3337');
+      expect(config.carrier?.services).toEqual([2, 1]);
+      expect(config.viaCepUrl).toBe('http://127.0.0.1:3337');
+    });
+
+    it('token sem URL, sem User-Agent ou sem CEP de origem não sobe, e a mensagem não traz o token', () => {
+      for (const key of [
+        'MELHOR_ENVIO_API_URL',
+        'MELHOR_ENVIO_USER_AGENT',
+        'SHIPPING_ORIGIN_CEP',
+      ] as const) {
+        let message = '';
+        try {
+          loadEnv({ DATABASE_URL, ...carrier, [key]: '' });
+        } catch (err) {
+          message = (err as Error).message;
+        }
+        expect(message).toBe(`Configuração inválida: ${key}: Obrigatória com MELHOR_ENVIO_TOKEN.`);
+        expect(message).not.toContain(token);
+      }
+    });
+
+    it('recusa User-Agent com quebra de linha, CEP de origem e lista de serviços inválidos', () => {
+      expect(() =>
+        loadEnv({ DATABASE_URL, ...carrier, MELHOR_ENVIO_USER_AGENT: 'Loja\r\nX-Evil: 1' }),
+      ).toThrow('MELHOR_ENVIO_USER_AGENT');
+      expect(() => loadEnv({ DATABASE_URL, ...carrier, SHIPPING_ORIGIN_CEP: '123' })).toThrow(
+        'SHIPPING_ORIGIN_CEP: CEP inválido.',
+      );
+      for (const SHIPPING_CARRIER_SERVICES of ['pac', '1;2', '1,,2']) {
+        expect(() => loadEnv({ DATABASE_URL, SHIPPING_CARRIER_SERVICES })).toThrow(
+          'SHIPPING_CARRIER_SERVICES',
+        );
+      }
+    });
+
+    it('URL base com usuário, query, fragmento ou outro esquema não sobe', () => {
+      for (const url of [
+        'https://user:pw@melhorenvio.example.test',
+        'https://melhorenvio.example.test?x=1',
+        'https://melhorenvio.example.test#x',
+        'ftp://melhorenvio.example.test',
+        'nao-e-url',
+      ]) {
+        expect(() => loadEnv({ DATABASE_URL, MELHOR_ENVIO_API_URL: url })).toThrow(
+          'MELHOR_ENVIO_API_URL',
+        );
+        expect(() => loadEnv({ DATABASE_URL, VIACEP_API_URL: url })).toThrow('VIACEP_API_URL');
+      }
+    });
+
+    it('em produção, as URLs do Melhor Envio e do ViaCEP precisam ser https', () => {
+      expect(() => loadEnv({ ...prod, MELHOR_ENVIO_API_URL: 'http://127.0.0.1:3337' })).toThrow(
+        'MELHOR_ENVIO_API_URL: Precisa ser https em produção.',
+      );
+      expect(() => loadEnv({ ...prod, VIACEP_API_URL: 'http://127.0.0.1:3337' })).toThrow(
+        'VIACEP_API_URL: Precisa ser https em produção.',
+      );
+      // Sem token (e sem URL) a produção sobe: a loja fica só com as opções locais.
+      expect(shippingConfig(loadEnv(prod)).carrier).toBeNull();
+      // Token de produção sem URL não cai no sandbox: o boot falha.
+      expect(() => loadEnv({ ...prod, ...carrier, MELHOR_ENVIO_API_URL: '' })).toThrow(
+        'MELHOR_ENVIO_API_URL: Obrigatória com MELHOR_ENVIO_TOKEN.',
+      );
+      expect(
+        shippingConfig(
+          loadEnv({ ...prod, ...carrier, MELHOR_ENVIO_API_URL: 'https://melhorenvio.com.br' }),
+        ).carrier?.apiUrl,
+      ).toBe('https://melhorenvio.com.br');
+    });
+
+    it('retirada e entrega local ligadas pela env', () => {
+      const config = shippingConfig(
+        loadEnv({
+          DATABASE_URL,
+          SHIPPING_PICKUP_ADDRESS: 'Rua de Exemplo, 100, Centro',
+          SHIPPING_PICKUP_DAYS: '3',
+          SHIPPING_LOCAL_CEP_RANGES: '62000000-62099999, 62100000-62100999',
+          SHIPPING_LOCAL_PRICE_CENTS: '1000',
+          SHIPPING_LOCAL_DAYS: '2',
+          SHIPPING_HANDLING_DAYS: '0',
+        }),
+      );
+      expect(config.pickup).toEqual({ address: 'Rua de Exemplo, 100, Centro', days: 3 });
+      expect(config.local).toEqual({
+        ranges: [
+          { start: '62000000', end: '62099999' },
+          { start: '62100000', end: '62100999' },
+        ],
+        priceCents: 1000,
+        days: 2,
+      });
+      expect(config.handlingDays).toBe(0);
+    });
+
+    it('faixa sem preço ou prazo, faixa invertida ou mal escrita não sobe', () => {
+      const SHIPPING_LOCAL_CEP_RANGES = '62000000-62099999';
+      expect(() =>
+        loadEnv({ DATABASE_URL, SHIPPING_LOCAL_CEP_RANGES, SHIPPING_LOCAL_DAYS: '2' }),
+      ).toThrow('SHIPPING_LOCAL_PRICE_CENTS: Obrigatória com SHIPPING_LOCAL_CEP_RANGES.');
+      expect(() =>
+        loadEnv({ DATABASE_URL, SHIPPING_LOCAL_CEP_RANGES, SHIPPING_LOCAL_PRICE_CENTS: '1000' }),
+      ).toThrow('SHIPPING_LOCAL_DAYS: Obrigatória com SHIPPING_LOCAL_CEP_RANGES.');
+      const complete = { SHIPPING_LOCAL_PRICE_CENTS: '1000', SHIPPING_LOCAL_DAYS: '2' };
+      expect(() =>
+        loadEnv({ DATABASE_URL, ...complete, SHIPPING_LOCAL_CEP_RANGES: '62099999-62000000' }),
+      ).toThrow('Faixa com início maior que o fim.');
+      for (const ranges of ['62000-000-62099-999', '62000000', '62000000-62099999;1-2']) {
+        expect(() =>
+          loadEnv({ DATABASE_URL, ...complete, SHIPPING_LOCAL_CEP_RANGES: ranges }),
+        ).toThrow('SHIPPING_LOCAL_CEP_RANGES');
+      }
+      expect(() =>
+        loadEnv({
+          DATABASE_URL,
+          SHIPPING_LOCAL_CEP_RANGES,
+          ...complete,
+          SHIPPING_LOCAL_PRICE_CENTS: '-1',
+        }),
+      ).toThrow('SHIPPING_LOCAL_PRICE_CENTS');
     });
   });
 });

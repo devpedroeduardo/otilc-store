@@ -148,14 +148,16 @@ Para testar o Pix de ponta a ponta na sua máquina (Mercado Pago sandbox e webho
 
 ### Endpoints
 
-| Método | Rota                  | Descrição                                                 |
-| ------ | --------------------- | --------------------------------------------------------- |
-| GET    | `/api/health`         | Situação da API e do banco                                |
-| GET    | `/api/categories`     | Categorias                                                |
-| GET    | `/api/products`       | Catálogo com `categoria`, `ordem`, `pagina` e `porPagina` |
-| GET    | `/api/products/:slug` | Detalhe com variações e unidades disponíveis              |
-| POST   | `/api/orders`         | Cria o pedido e reserva o estoque                         |
-| GET    | `/api/orders/:id`     | Consulta o pedido                                         |
+| Método | Rota                     | Descrição                                                   |
+| ------ | ------------------------ | ----------------------------------------------------------- |
+| GET    | `/api/health`            | Situação da API e do banco                                  |
+| GET    | `/api/categories`        | Categorias                                                  |
+| GET    | `/api/products`          | Catálogo com `categoria`, `ordem`, `pagina` e `porPagina`   |
+| GET    | `/api/products/:slug`    | Detalhe com variações e unidades disponíveis                |
+| POST   | `/api/shipping/quotes`   | Cota o frete de um carrinho para um CEP                     |
+| GET    | `/api/shipping/cep/:cep` | Endereço pelo CEP, para preencher o checkout                |
+| POST   | `/api/orders`            | Cria o pedido (com a cotação escolhida) e reserva o estoque |
+| GET    | `/api/orders/:id`        | Consulta o pedido                                           |
 
 ## Testes
 
@@ -167,6 +169,22 @@ npm run test:e2e     # integração da API com Postgres real (TEST_DATABASE_URL)
 Os testes de integração cobrem o catálogo (filtros, ordenação, paginação, 404 e entrada malformada) e os pedidos (preço calculado no servidor, 10 compras simultâneas, rollback de carrinho parcial, variação inexistente e expiração de reserva).
 
 O CI roda a cada push formatação, tipos, testes unitários, testes de integração com um Postgres de serviço e o build da API e da loja. Roda também a suíte E2E no navegador (Playwright, `npm run test:e2e:web`) e um smoke do `docker compose`: sobe as imagens dos Dockerfiles, carrega o seed e confere a API, a home da loja, o login do painel e o rewrite de `/api/admin`.
+
+## Frete
+
+O cliente informa o CEP no carrinho e escolhe a entrega antes de gerar o Pix. As opções são a retirada, a entrega local (para CEPs de uma faixa) e as transportadoras cotadas no Melhor Envio. A API grava cada cotação e o pedido copia preço e prazo dela, então o valor do frete nunca vem do navegador. Contrato completo em [docs/api/frete.md](docs/api/frete.md).
+
+Cada loja liga o que quer pelo `.env` da API. Sem `MELHOR_ENVIO_TOKEN` a loja oferece só as opções locais. Sem `SHIPPING_PICKUP_ADDRESS` não há retirada, e sem `SHIPPING_LOCAL_CEP_RANGES` não há entrega local.
+
+| Variável                                                                         | Para quê                                                                      |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `MELHOR_ENVIO_TOKEN`, `MELHOR_ENVIO_API_URL`, `MELHOR_ENVIO_USER_AGENT`          | Cotação das transportadoras (o User-Agent leva nome da loja e e-mail técnico) |
+| `SHIPPING_ORIGIN_CEP`, `SHIPPING_CARRIER_SERVICES`, `SHIPPING_HANDLING_DAYS`     | CEP de onde a loja posta, serviços aceitos e dias de preparo                  |
+| `SHIPPING_PICKUP_ADDRESS`, `SHIPPING_PICKUP_DAYS`                                | Retirada grátis num endereço fixo                                             |
+| `SHIPPING_LOCAL_CEP_RANGES`, `SHIPPING_LOCAL_PRICE_CENTS`, `SHIPPING_LOCAL_DAYS` | Entrega local por faixa de CEP, com preço e prazo fixos                       |
+| `VIACEP_API_URL`                                                                 | Autopreenchimento do endereço pelo CEP                                        |
+
+Peso e medidas ficam no produto (já com a embalagem) e se editam no painel. Os exemplos do `.env.example` são fictícios; o token e os dados reais de cada loja ficam só no `.env` dela.
 
 ## Roadmap
 
@@ -181,7 +199,8 @@ O CI roda a cada push formatação, tipos, testes unitários, testes de integra�
 - [x] E-mail de confirmação do pedido pago, com outbox no banco (envio real em produção depois de verificar o domínio no Resend)
 - [x] Testes E2E da loja e do painel com Playwright, rodando no CI
 - [ ] Deploy: loja na Vercel, API no Render e banco no Supabase ([runbook](docs/deploy.md))
-- [ ] Várias lojas no mesmo VPS, com Caddy, um Postgres e um projeto Docker por loja ([runbook](docs/deploy-vps.md)); o backup entra na spec-044
+- [ ] Várias lojas no mesmo VPS, com Caddy, um Postgres e um projeto Docker por loja ([runbook](docs/deploy-vps.md))
+- [ ] Frete por CEP: cotação no Melhor Envio, retirada e entrega local, com o frete no total do pedido e no Pix ([contrato](docs/api/frete.md))
 - [ ] Candidata: pagamento simulado só na Loja Demo, para o pedido chegar a "pago" sem o webhook, que o sandbox do Mercado Pago não entrega
 
 O banco de produção é Supabase (us-east-1), com RLS habilitado em todas as tabelas do `public` e sem policies: a Data API do Supabase (roles `anon` e `authenticated`) não lê nem escreve nada, e a API NestJS, única porta do banco, continua funcionando como antes. Detalhes na [spec-010](specs/010-rls-supabase.md).

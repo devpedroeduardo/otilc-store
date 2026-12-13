@@ -38,6 +38,9 @@ function readDraft(form: HTMLFormElement): Draft {
     categorySlug: text('categorySlug'),
   };
 }
+/** Mesmo padrão da migração para os produtos que já existiam (spec-044). */
+const DEFAULT_PACKAGE = { weightGrams: 300, lengthCm: 30, widthCm: 25, heightCm: 4 } as const;
+
 export function ProductEditor({
   product,
   role,
@@ -84,6 +87,10 @@ export function ProductEditor({
       status: data.get('status'),
       featured: data.get('featured') === 'on',
       categorySlug: data.get('categorySlug'),
+      weightGrams: Number(data.get('weightGrams')),
+      lengthCm: Number(data.get('lengthCm')),
+      widthCm: Number(data.get('widthCm')),
+      heightCm: Number(data.get('heightCm')),
     };
     const schema = create ? adminProductInputSchema : adminProductPatchSchema;
     const parsed = schema.safeParse(raw);
@@ -254,6 +261,32 @@ export function ProductEditor({
                   </span>
                 </div>
               )}
+            </fieldset>
+            <fieldset>
+              <legend>Peso e medidas</legend>
+              {(
+                [
+                  ['weightGrams', 'Peso (g)', product?.weightGrams, 30000],
+                  ['lengthCm', 'Comprimento (cm)', product?.lengthCm, 200],
+                  ['widthCm', 'Largura (cm)', product?.widthCm, 200],
+                  ['heightCm', 'Altura (cm)', product?.heightCm, 200],
+                ] as const
+              ).map(([field, label, value, max]) => (
+                <label className="field" key={field}>
+                  {label}
+                  <input
+                    name={field}
+                    type="number"
+                    min="1"
+                    max={max}
+                    step="1"
+                    defaultValue={value ?? (create ? DEFAULT_PACKAGE[field] : undefined)}
+                    required
+                    disabled={!owner}
+                  />
+                </label>
+              ))}
+              <span className="hint full">Com a embalagem. Entram no cálculo do frete.</span>
             </fieldset>
             <fieldset>
               <legend>Publicação</legend>

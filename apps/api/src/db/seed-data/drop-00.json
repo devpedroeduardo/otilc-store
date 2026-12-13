@@ -1,11 +1,11 @@
 {
   "drop": "00",
   "categories": [
-    { "id": "tenis", "name": "Tênis" },
-    { "id": "camisetas", "name": "Camisetas" },
-    { "id": "calcas", "name": "Calças & Shorts" },
-    { "id": "casacos", "name": "Casacos" },
-    { "id": "bones", "name": "Bonés" }
+    { "id": "tenis", "name": "Tênis", "package": { "weightGrams": 1200, "lengthCm": 35, "widthCm": 25, "heightCm": 14 } },
+    { "id": "camisetas", "name": "Camisetas", "package": { "weightGrams": 300, "lengthCm": 30, "widthCm": 25, "heightCm": 4 } },
+    { "id": "calcas", "name": "Calças & Shorts", "package": { "weightGrams": 600, "lengthCm": 32, "widthCm": 26, "heightCm": 6 } },
+    { "id": "casacos", "name": "Casacos", "package": { "weightGrams": 900, "lengthCm": 40, "widthCm": 30, "heightCm": 10 } },
+    { "id": "bones", "name": "Bonés", "package": { "weightGrams": 250, "lengthCm": 25, "widthCm": 20, "heightCm": 12 } }
   ],
   "products": [
     {

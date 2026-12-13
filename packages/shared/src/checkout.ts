@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { integer } from './zod-compat';
+import { checkoutShippingSchema, type OrderShippingDto } from './shipping';
 
 /** Item do carrinho enviado pela loja. O preço NUNCA vem do navegador: a API calcula. */
 export const cartItemSchema = z.object({
@@ -17,6 +18,8 @@ export const checkoutSchema = z.object({
       .trim()
       .regex(/^\+?\d{10,14}$/, 'Telefone inválido.'),
   }),
+  /** Frete escolhido numa cotação de `POST /api/shipping/quotes` (spec-044). */
+  shipping: checkoutShippingSchema,
 });
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 
@@ -34,7 +37,13 @@ export interface OrderDto {
   id: string;
   number: number;
   status: OrderStatus;
+  /** Soma dos itens (preço do banco × quantidade). */
+  subtotalCents: number;
+  shippingCents: number;
+  /** `subtotalCents + shippingCents`: o valor cobrado no Pix. */
   totalCents: number;
+  /** `null` em pedidos anteriores ao frete (spec-044). */
+  shipping: OrderShippingDto | null;
   /** Até quando o estoque fica reservado esperando o pagamento. */
   expiresAt: string;
   items: OrderItemDto[];
