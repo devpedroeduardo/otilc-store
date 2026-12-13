@@ -9,6 +9,8 @@ import {
 import { and, asc, count, desc, eq, isNotNull, or, sql } from 'drizzle-orm';
 import {
   canTransitionOrder,
+  cardDeclineCodeSchema,
+  paymentMethodSchema,
   type AdminOrderDetailDto,
   type AdminOrderListItemDto,
   type AdminOrderQuery,
@@ -260,6 +262,20 @@ export class AdminOrdersService {
       .innerJoin(variants, eq(variants.id, orderItems.variantId))
       .where(eq(orderItems.orderId, id))
       .orderBy(asc(orderItems.id));
+    const charges = await db
+      .select({
+        method: payments.method,
+        status: payments.status,
+        amountCents: payments.amountCents,
+        installments: payments.installments,
+        cardBrand: payments.cardBrand,
+        cardLastFour: payments.cardLastFour,
+        declineCode: payments.declineCode,
+        createdAt: payments.createdAt,
+      })
+      .from(payments)
+      .where(eq(payments.orderId, id))
+      .orderBy(desc(payments.createdAt), desc(payments.id));
 
     return {
       id: order.id,
@@ -276,6 +292,17 @@ export class AdminOrdersService {
       expiresAt: order.expiresAt.toISOString(),
       createdAt: order.createdAt.toISOString(),
       items,
+      // Cobranças Pix e cartão, da mais nova à mais antiga (spec-045).
+      payments: charges.map((c) => ({
+        method: paymentMethodSchema.catch('pix').parse(c.method),
+        status: c.status,
+        amountCents: c.amountCents,
+        installments: c.installments,
+        cardBrand: c.cardBrand,
+        cardLastFour: c.cardLastFour,
+        declineCode: cardDeclineCodeSchema.nullable().catch(null).parse(c.declineCode),
+        createdAt: c.createdAt.toISOString(),
+      })),
     };
   }
 }
