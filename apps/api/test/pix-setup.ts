@@ -7,6 +7,8 @@ import { runMigrations } from '../src/db/migrate';
 import { seed } from '../src/db/seed';
 import {
   PixProviderError,
+  type CreateCardInput,
+  type CreatedCardPayment,
   type CreatePixInput,
   type CreatedPixPayment,
   type MercadoPagoClient,
@@ -73,6 +75,11 @@ export const mpStatus = {
   rejected: { status: 'failed', statusDetail: 'failed' },
   refunded: { status: 'refunded', statusDetail: 'refunded' },
   chargedBack: { status: 'charged_back', statusDetail: 'in_process' },
+  // Cartão (spec-045): em análise, desafio 3DS e recusas com detalhe.
+  inReview: { status: 'processing', statusDetail: 'in_review' },
+  challenge: { status: 'action_required', statusDetail: 'pending_challenge' },
+  insufficient: { status: 'failed', statusDetail: 'insufficient_amount' },
+  highRisk: { status: 'failed', statusDetail: 'high_risk' },
 } as const satisfies Record<string, Pick<ProviderPayment, 'status' | 'statusDetail'>>;
 
 /** Recusa do cancelamento como o cliente real a lança (4xx de order não cancelável). */
@@ -83,10 +90,23 @@ export function notCancellable(code: string): PixProviderError {
 export const QR_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
+/** Como a order do cartão nasce no fake: status, valor pago, últimos dígitos e URL do 3DS. */
+export interface CardOutcome {
+  status: string;
+  statusDetail: string | null;
+  /** `null` = não veio; padrão: o total, se aprovada. */
+  paidAmountCents?: number | null;
+  cardLastFour?: string | null;
+  challengeUrl?: string | null;
+}
+
 export interface MercadoPagoMock {
   /** Estado das orders "no Mercado Pago", por id. */
   remote: Map<string, ProviderPayment>;
   createSpy: jest.SpyInstance<Promise<CreatedPixPayment>, [CreatePixInput]>;
+  /** Resultado da próxima order de cartão criada (padrão: aprovada). Troque entre as chamadas. */
+  card: { next: CardOutcome };
+  cardSpy: jest.SpyInstance<Promise<CreatedCardPayment>, [CreateCardInput]>;
   getSpy: jest.SpyInstance<Promise<ProviderPayment>, [string]>;
   cancelSpy: jest.SpyInstance<Promise<ProviderPayment>, [string]>;
 }
@@ -124,6 +144,41 @@ export function mockMercadoPago(client: MercadoPagoClient): MercadoPagoMock {
     }
     return { ...remote.get(id)!, qrCode: `00020126-pix-ficticio-${id}`, qrCodeBase64: QR_BASE64 };
   });
+  const card: { next: CardOutcome } = { next: { ...mpStatus.approved } };
+  const cards = new Map<string, CreatedCardPayment>();
+  const cardSpy = jest.spyOn(client, 'createCardPayment').mockImplementation(async (input) => {
+    await sleep(10);
+    const id = byKey.get(input.idempotencyKey);
+    if (id) return { ...cards.get(id)!, ...remote.get(id)! };
+    const newId = fakeOrderId(next++);
+    byKey.set(input.idempotencyKey, newId);
+    const outcome = card.next;
+    const approved = outcome.status === 'processed';
+    const payment: ProviderPayment = {
+      id: newId,
+      status: outcome.status,
+      statusDetail: outcome.statusDetail,
+      externalReference: input.orderId,
+      amountCents: input.amountCents,
+      paidAmountCents:
+        outcome.paidAmountCents !== undefined
+          ? outcome.paidAmountCents
+          : approved
+            ? input.amountCents
+            : null,
+      currency: 'BRL',
+      dateLastUpdated: new Date(),
+    };
+    remote.set(newId, payment);
+    const created: CreatedCardPayment = {
+      ...payment,
+      cardBrand: input.paymentMethodId,
+      cardLastFour: outcome.cardLastFour ?? null,
+      challengeUrl: outcome.challengeUrl ?? null,
+    };
+    cards.set(newId, created);
+    return { ...created };
+  });
   const getSpy = jest.spyOn(client, 'getPayment').mockImplementation(async (id) => {
     await sleep(10);
     return { ...find(id) };
@@ -136,5 +191,5 @@ export function mockMercadoPago(client: MercadoPagoClient): MercadoPagoMock {
     remote.set(id, { ...payment, ...mpStatus.canceled, dateLastUpdated: new Date() });
     return { ...remote.get(id)! };
   });
-  return { remote, createSpy, getSpy, cancelSpy };
+  return { remote, createSpy, card, cardSpy, getSpy, cancelSpy };
 }
