@@ -1,6 +1,11 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { mercadoPagoOrderIdSchema, type PixChargeStatus } from '@otilc/shared';
+import {
+  cardChargeSchema,
+  mercadoPagoOrderIdSchema,
+  type PixChargeStatus,
+  type CardPaymentRequest,
+} from '@otilc/shared';
 
 /**
  * Order do Mercado Pago (API de Orders, spec-021) como a loja precisa dela, já validada. Nunca
@@ -44,13 +49,44 @@ export interface CreatePixInput {
   idempotencyKey: string;
 }
 
+export interface CreateCardInput {
+  orderId: string;
+  orderNumber: number;
+  amountCents: number;
+  /** E-mail do pedido, nunca o do navegador. */
+  payerEmail: string;
+  token: string;
+  /** Bandeira (`payment_method.id`). */
+  paymentMethodId: string;
+  installments: number;
+  /** Documento do pagador, repassado e nunca gravado nem logado. */
+  identification: CardPaymentRequest['payer']['identification'];
+  /** Device ID antifraude, vai no header `X-meli-session-id`. */
+  deviceId: string | null;
+  idempotencyKey: string;
+}
+
+export interface CreatedCardPayment extends ProviderPayment {
+  /** Bandeira que o Mercado Pago cobrou. */
+  cardBrand: string;
+  /** Últimos 4 dígitos, quando a resposta os traz (`card.last_digits`). */
+  cardLastFour: string | null;
+  /** URL do desafio 3DS, só com `action_required/pending_challenge` e URL https do Mercado Pago. */
+  challengeUrl: string | null;
+}
+
 /**
- * As chamadas do Mercado Pago que a loja usa, todas sobre a order do Pix. Os nomes vêm da API de
+ * As chamadas do Mercado Pago que a loja usa, sobre a order do Pix e a do cartão (spec-045). Os nomes vêm da API de
  * Pagamentos (spec-014) e ficaram para não espalhar a troca de provedor pelo resto do código.
  * Os testes injetam um cliente simulado.
  */
 export interface PixProvider {
   createPixPayment(input: CreatePixInput): Promise<CreatedPixPayment>;
+  /**
+   * Cria a order do cartão. Com `402` (order criada e transação recusada), devolve a order do
+   * corpo, como numa resposta de sucesso: a recusa é um resultado, não uma falha do provedor.
+   */
+  createCardPayment(input: CreateCardInput): Promise<CreatedCardPayment>;
   getPayment(id: string): Promise<ProviderPayment>;
   /**
    * Cancela a order do Pix ainda não pago e devolve como ela ficou no Mercado Pago. Se ela não
@@ -110,6 +146,7 @@ export function toChargeStatus(
     case 'created':
     case 'action_required':
     case 'processing':
+    case 'in_review':
       return 'PENDING';
     case 'processed':
       return statusDetail === 'accredited' || statusDetail === 'partially_refunded'
@@ -174,6 +211,30 @@ const createdOrderSchema = orderSchema.extend({
       .length(1),
   }),
 });
+
+/**
+ * A order do cartão criada: uma transação só, de cartão de crédito. A resposta ecoa o token em
+ * `payment_method.token`; ele não é lido, e o corpo nunca vai para o log.
+ */
+const createdCardOrderSchema = orderSchema.extend({
+  transactions: z.object({
+    payments: z
+      .array(
+        z.object({
+          payment_method: z.object({
+            id: z.string().regex(/^[a-z][a-z0-9_]{1,29}$/),
+            type: z.literal('credit_card'),
+            transaction_security: z.object({ url: z.string().max(2000).nullish() }).nullish(),
+          }),
+          card: z.object({ last_digits: z.string().max(20).nullish() }).nullish(),
+        }),
+      )
+      .length(1),
+  }),
+});
+
+/** Corpo do `402`: a doc manda olhar `errors`; a order vem em `data` ou na raiz. */
+const failedOrderBodySchema = z.object({ data: z.unknown().optional() });
 
 function toProviderPayment(o: z.infer<typeof orderSchema>): ProviderPayment {
   const currency = o.currency_id ?? o.currency ?? (o.country_code === 'BRA' ? 'BRL' : null);
@@ -243,6 +304,8 @@ interface RequestOptions {
   body?: unknown;
   /** Textos do pagador que nunca podem ir para o log. */
   redact?: string[];
+  /** Status de erro cujo corpo é lido como resposta (o `402` da recusa do cartão). */
+  acceptStatus?: number[];
 }
 
 /**
@@ -293,6 +356,59 @@ export class MercadoPagoClient implements PixProvider {
     return { ...toProviderPayment(parsed.data), qrCode: qr_code, qrCodeBase64: qr_code_base64 };
   }
 
+  async createCardPayment(input: CreateCardInput): Promise<CreatedCardPayment> {
+    const amount = toAmount(input.amountCents);
+    const body = {
+      type: 'online',
+      processing_mode: 'automatic',
+      external_reference: input.orderId,
+      description: `Pedido ${this.brandName} #${input.orderNumber}`,
+      total_amount: amount,
+      payer: {
+        email: input.payerEmail,
+        identification: { type: input.identification.type, number: input.identification.number },
+      },
+      transactions: {
+        payments: [
+          {
+            amount,
+            payment_method: {
+              id: input.paymentMethodId,
+              type: 'credit_card',
+              token: input.token,
+              installments: input.installments,
+            },
+          },
+        ],
+      },
+    };
+    const headers: Record<string, string> = { 'X-Idempotency-Key': input.idempotencyKey };
+    if (input.deviceId) headers['X-meli-session-id'] = input.deviceId;
+    const { json, status } = await this.requestWithStatus({
+      method: 'POST',
+      path: '/v1/orders',
+      route: '/v1/orders',
+      headers,
+      body,
+      redact: [input.payerEmail, input.token, input.identification.number],
+      acceptStatus: [402],
+    });
+    const candidates = [json];
+    if (status === 402) {
+      const failed = failedOrderBodySchema.safeParse(json);
+      if (failed.success && failed.data.data !== undefined) candidates.unshift(failed.data.data);
+    }
+    for (const candidate of candidates) {
+      const parsed = createdCardOrderSchema.safeParse(candidate);
+      if (parsed.success) return toCreatedCard(parsed.data);
+    }
+    throw new PixProviderError(
+      status === 402
+        ? 'Resposta 402 sem order reconhecível ao criar o cartão.'
+        : 'Resposta inesperada ao criar o cartão.',
+    );
+  }
+
   async getPayment(id: string): Promise<ProviderPayment> {
     if (!isOrderId(id)) throw new PixProviderError('Id de order inválido.');
     const json = await this.request({
@@ -331,6 +447,12 @@ export class MercadoPagoClient implements PixProvider {
   }
 
   private async request(options: RequestOptions): Promise<unknown> {
+    return (await this.requestWithStatus(options)).json;
+  }
+
+  private async requestWithStatus(
+    options: RequestOptions,
+  ): Promise<{ json: unknown; status: number }> {
     const { method, path, route, body } = options;
     const headers: Record<string, string> = {
       ...options.headers,
@@ -350,7 +472,8 @@ export class MercadoPagoClient implements PixProvider {
         err instanceof Error && err.name === 'TimeoutError' ? 'tempo esgotado' : 'rede';
       throw new PixProviderError(`Mercado Pago indisponível (${reason}).`);
     }
-    if (!res.ok) {
+    const accepted = options.acceptStatus?.includes(res.status) ?? false;
+    if (!res.ok && !accepted) {
       // Diagnóstico (achado 2 da spec-017): método, rota sem id, status, código e mensagem do
       // Mercado Pago. Nunca o token, o corpo inteiro nem dados do pagador.
       const errorBody: unknown = await res.json().catch(() => null);
@@ -361,11 +484,27 @@ export class MercadoPagoClient implements PixProvider {
       throw new MercadoPagoHttpError(res.status, code);
     }
     try {
-      return await res.json();
+      return { json: await res.json(), status: res.status };
     } catch {
       throw new PixProviderError('Resposta do Mercado Pago não é JSON.');
     }
   }
+}
+
+function toCreatedCard(o: z.infer<typeof createdCardOrderSchema>): CreatedCardPayment {
+  const transaction = o.transactions.payments[0];
+  const lastDigits = transaction.card?.last_digits ?? null;
+  const url = transaction.payment_method.transaction_security?.url ?? null;
+  const challenge =
+    o.status === 'action_required' && o.status_detail === 'pending_challenge' && url
+      ? cardChargeSchema.shape.challengeUrl.safeParse(url)
+      : null;
+  return {
+    ...toProviderPayment(o),
+    cardBrand: transaction.payment_method.id,
+    cardLastFour: lastDigits && /^\d{4}$/.test(lastDigits) ? lastDigits : null,
+    challengeUrl: challenge?.success ? challenge.data : null,
+  };
 }
 
 /** Centavos inteiros para o texto que a API de Orders espera (`25980` → `"259.80"`). */

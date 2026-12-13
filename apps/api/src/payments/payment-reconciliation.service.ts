@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import type { PaymentMethod } from '@otilc/shared';
 import { ENV, type Env } from '../config/env';
 import { DB, type Database } from '../db/client';
 import { jobFailed, runJob } from '../observability/job-context';
@@ -289,15 +290,21 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
   }
 
   /**
-   * Cancela no Mercado Pago o Pix pendente de um pedido, antes de o painel marcá-lo como pago ou
-   * cancelado (spec-019). Roda fora de qualquer transação; quem chama decide o que fazer com o
+   * Cancela no Mercado Pago a cobrança pendente de um pedido, antes de o painel marcá-lo como pago
+   * ou cancelado (spec-019), ou só a de um meio (`method`): o cartão cancela o Pix antes (spec-045). Roda fora de qualquer transação; quem chama decide o que fazer com o
    * resultado. Sem `provider` e com Pix pendente no banco, devolve `pix_disabled` (o painel recusa).
    */
-  async cancelPendingCharge(orderId: string): Promise<CancelChargeResult> {
+  async cancelPendingCharge(orderId: string, method?: PaymentMethod): Promise<CancelChargeResult> {
     const [charge] = await this.db
       .select(chargeColumns)
       .from(payments)
-      .where(and(eq(payments.orderId, orderId), eq(payments.status, 'PENDING')));
+      .where(
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.status, 'PENDING'),
+          method ? eq(payments.method, method) : undefined,
+        ),
+      );
     if (!charge) return 'no_charge';
     if (!this.provider) return 'pix_disabled';
     return this.cancelCharge(this.provider, charge);

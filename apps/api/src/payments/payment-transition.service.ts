@@ -4,6 +4,7 @@ import { DB, type Database } from '../db/client';
 import { EmailOutboxService } from '../email/email-outbox.service';
 import { orders, paymentAlert, paymentAlerts, paymentNotifications, payments } from '../db/schema';
 import { applyStockEffect, stockEffects } from '../orders/order-stock';
+import { isKnownDeclineDetail, toDeclineCode } from './card-decline';
 import {
   PIX_PROVIDER,
   PixProviderError,
@@ -41,8 +42,9 @@ const alertFor: Partial<Record<SyncOutcome, PaymentAlert>> = {
 const sell = stockEffects['PENDING_PAYMENT>PAID']!;
 
 /**
- * A única transição de status por pagamento, usada pelo webhook, pela verificação sob demanda,
- * pela conciliação periódica e pelo cancelamento do Pix de pedido expirado.
+ * A única transição de status por pagamento, usada pelo webhook, pela resposta da criação no cartão
+ * (spec-045), pela verificação sob demanda, pela conciliação periódica e pelo cancelamento da
+ * cobrança de pedido expirado.
  *
  * O status vem sempre da consulta ao Mercado Pago, feita fora da transação; o corpo do webhook
  * nunca é usado. Dentro da transação, trava o pedido, depois a cobrança, depois as variações
@@ -123,6 +125,7 @@ export class PaymentTransitionService {
         .select({
           id: payments.id,
           status: payments.status,
+          method: payments.method,
           checkFailures: payments.checkFailures,
           nextCheckAt: payments.nextCheckAt,
         })
@@ -184,7 +187,12 @@ export class PaymentTransitionService {
         return unclassified ? 'pending_unclassified' : 'unknown_status';
       }
 
-      if (status === 'REJECTED' && remote.statusDetail !== 'failed') {
+      const card = payment.method === 'credit_card';
+      if (
+        status === 'REJECTED' &&
+        remote.statusDetail !== 'failed' &&
+        !(card && isKnownDeclineDetail(remote.statusDetail))
+      ) {
         // O alerta não guarda motivo: é neste log que aprendemos um detalhe novo do Mercado Pago.
         this.logger.warn(
           `Status "${remote.status}/${remote.statusDetail ?? ''}" com detalhe desconhecido no pagamento ${providerPaymentId}; classificado como REJECTED.`,
@@ -196,10 +204,18 @@ export class PaymentTransitionService {
         // tentativa nova do mesmo pedido), e APPROVED ou REFUNDED não regridem com uma resposta
         // atrasada (ex.: `canceled` do cancelamento); APPROVED só vira REFUNDED pelo estorno, acima.
         if (payment.status !== 'PENDING' || status === 'PENDING') return 'updated';
+        // Cartão recusado guarda só o código curto do motivo (spec-045); o detalhe cru fica no log.
+        const declineCode =
+          card && status === 'REJECTED' ? toDeclineCode(remote.statusDetail) : null;
         await tx
           .update(payments)
-          .set({ status, updatedAt: new Date() })
+          .set({ status, declineCode, updatedAt: new Date() })
           .where(eq(payments.id, payment.id));
+        if (declineCode) {
+          this.logger.log(
+            `Cartão ${providerPaymentId} do pedido ${order.id} recusado: "${remote.statusDetail ?? ''}" (${declineCode}).`,
+          );
+        }
         if (status === 'REFUNDED') {
           // Aprovado e estornado entre duas consultas: a loja nunca viu o pagamento, o pedido e o
           // estoque não mudam, e o dinheiro que entrou e saiu vira PAYMENT_REVERSED (spec-032).
@@ -222,9 +238,14 @@ export class PaymentTransitionService {
       const approvedAt = this.approvedAt(remote);
       // `processed/partially_refunded` exige o valor pago exato, como `accredited` (spec-030). Na
       // prova de produção de 2026-11-08, o estorno parcial deixou `total_paid_amount` no total, e o
-      // devolvido só apareceu em `transactions.refunds[]`, que a loja não lê.
+      // devolvido só apareceu em `transactions.refunds[]`, que a loja não lê. No cartão (spec-045,
+      // decisão 20) o valor pago pode passar do total, porque os juros do parcelamento são do
+      // cliente, mas nunca ficar abaixo dele.
       const paidMatches =
-        remote.paidAmountCents === null || remote.paidAmountCents === order.totalCents;
+        remote.paidAmountCents === null ||
+        (card
+          ? remote.paidAmountCents >= order.totalCents
+          : remote.paidAmountCents === order.totalCents);
       const matches =
         remote.externalReference === order.id &&
         remote.amountCents === order.totalCents &&
