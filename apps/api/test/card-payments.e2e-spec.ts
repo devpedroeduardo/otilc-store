@@ -465,6 +465,32 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
       expect(await orderStatus(order.id)).toBe('PAID');
     });
 
+    it('4 tentativas + Pix PENDING + 2 cartões simultâneos: uma cobrança, um 409 e o Pix cancelado só por quem cobrou', async () => {
+      mp.card.next = { ...mpStatus.insufficient };
+      for (let round = 0; round < 3; round++) {
+        const order = await placeOrder();
+        for (let i = 0; i < 4; i++) await payCard(order.id).expect(201);
+        await createPix(order.id).expect(201);
+        mp.cancelSpy.mockClear();
+        mp.cardSpy.mockClear();
+
+        const results = await Promise.all([payCard(order.id), payCard(order.id)]);
+
+        expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+        expect(results.find((r) => r.status === 409)?.body).toMatchObject({
+          code: 'CARD_ATTEMPTS_EXCEEDED',
+        });
+        expect(mp.cardSpy).toHaveBeenCalledTimes(1);
+        expect(mp.cancelSpy).toHaveBeenCalledTimes(1);
+        expect(mp.cancelSpy.mock.invocationCallOrder[0]).toBeLessThan(
+          mp.cardSpy.mock.invocationCallOrder[0],
+        );
+        const charges = await chargesOf(order.id);
+        expect(charges.filter((c) => c.method === 'credit_card')).toHaveLength(5);
+        expect(charges.filter((c) => c.method === 'pix')).toMatchObject([{ status: 'CANCELLED' }]);
+      }
+    });
+
     it('Pix e cartão simultâneos no mesmo pedido: no máximo uma cobrança PENDING', async () => {
       for (let round = 0; round < 3; round++) {
         const order = await placeOrder();

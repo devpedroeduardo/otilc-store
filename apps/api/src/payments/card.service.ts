@@ -78,10 +78,10 @@ export class CardService {
   }
 
   /**
-   * Cobra o pedido no cartão. Um Pix PENDING do pedido é cancelado no Mercado Pago antes, fora de
-   * qualquer transação. A criação usa a trava consultiva e as filas da criação do Pix: as duas
-   * nunca correm ao mesmo tempo para o mesmo pedido, e o limite de tentativas vale sob
-   * concorrência.
+   * Cobra o pedido no cartão. A criação usa a trava consultiva e as filas da criação do Pix: as
+   * duas nunca correm ao mesmo tempo para o mesmo pedido, e o limite de tentativas vale sob
+   * concorrência. Sob a trava, depois de conferir as tentativas, um Pix PENDING do pedido é
+   * cancelado no Mercado Pago antes da cobrança, sem nenhuma linha de estoque travada.
    */
   async createCharge(orderId: string, input: CardPaymentRequest): Promise<CardChargeDto> {
     if (!this.enabled()) throw cardError('CARD_UNAVAILABLE');
@@ -100,15 +100,9 @@ export class CardService {
       columns: { method: true },
     });
     if (pending?.method === 'credit_card') throw cardError('PAYMENT_IN_PROGRESS');
-    // Sem tentativas sobrando, o Pix pendente fica como está; a checagem se repete sob a trava.
+    // Atalho sem efeito colateral; a checagem que vale é a de `createNow`, sob a trava.
     if ((await this.cardAttempts(this.db, orderId)) >= CARD_MAX_ATTEMPTS) {
       throw cardError('CARD_ATTEMPTS_EXCEEDED');
-    }
-    if (pending) {
-      // O QR do Pix deixa de ser pagável antes de o cartão ser cobrado: sem cobrança dupla.
-      const result = await this.reconciliation.cancelPendingCharge(orderId, 'pix');
-      if (result === 'approved') throw cardError('ORDER_NOT_PAYABLE');
-      if (result === 'failed' || result === 'pix_disabled') throw cardError('CARD_UNAVAILABLE');
     }
 
     return this.gate.run(
@@ -146,12 +140,20 @@ export class CardService {
       if (!isPayable(order)) throw cardError('ORDER_NOT_PAYABLE');
       const pending = await tx.query.payments.findFirst({
         where: and(eq(payments.orderId, orderId), eq(payments.status, 'PENDING')),
-        columns: { id: true },
+        columns: { method: true },
       });
-      // Um Pix criado depois do cancelamento acima, ou um cartão que entrou por outra instância.
-      if (pending) throw cardError('PAYMENT_IN_PROGRESS');
+      // Um cartão que entrou por outra instância e ainda não tem resultado.
+      if (pending?.method === 'credit_card') throw cardError('PAYMENT_IN_PROGRESS');
       const attempts = await this.cardAttempts(tx, orderId);
       if (attempts >= CARD_MAX_ATTEMPTS) throw cardError('CARD_ATTEMPTS_EXCEEDED');
+      if (pending) {
+        // O QR do Pix deixa de ser pagável antes de o cartão ser cobrado: sem cobrança dupla. Só
+        // quem vai criar a cobrança cancela, sob a trava, então nenhum Pix novo entra no meio. A
+        // transação até aqui só leu: o cancelamento trava pedido e cobrança na própria transação.
+        const result = await this.reconciliation.cancelPendingCharge(orderId, 'pix');
+        if (result === 'approved') throw cardError('ORDER_NOT_PAYABLE');
+        if (result !== 'cancelled' && result !== 'no_charge') throw cardError('CARD_UNAVAILABLE');
+      }
 
       let remote: CreatedCardPayment;
       try {

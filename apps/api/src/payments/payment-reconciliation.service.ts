@@ -292,9 +292,9 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
   /**
    * Cancela no Mercado Pago a cobrança pendente de um pedido, antes de o painel marcá-lo como pago
    * ou cancelado (spec-019). Com `method`, cancela só a cobrança desse meio: o cartão cancela o Pix
-   * antes de cobrar (spec-045). Roda fora de qualquer transação; quem chama decide o que fazer com
-   * o resultado. Sem `provider` e com Pix pendente no banco, devolve `pix_disabled` (o painel
-   * recusa).
+   * antes de cobrar, sob a trava do pedido (spec-045). Usa as próprias transações, nunca a de quem
+   * chama; quem chama decide o que fazer com o resultado. Sem `provider` e com Pix pendente no
+   * banco, devolve `pix_disabled` (o painel recusa).
    */
   async cancelPendingCharge(orderId: string, method?: PaymentMethod): Promise<CancelChargeResult> {
     const [charge] = await this.db
