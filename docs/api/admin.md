@@ -269,9 +269,33 @@ Query: `status` (opcional, um de `PENDING_PAYMENT`, `PAID`, `CANCELED`, `EXPIRED
       "unitPriceCents": 12990,
       "quantity": 2
     }
+  ],
+  "payments": [
+    {
+      "method": "credit_card",
+      "status": "APPROVED",
+      "amountCents": 28359,
+      "installments": 3,
+      "cardBrand": "master",
+      "cardLastFour": "6351",
+      "declineCode": null,
+      "createdAt": "2026-10-08T12:03:00.000Z"
+    },
+    {
+      "method": "pix",
+      "status": "CANCELLED",
+      "amountCents": 28359,
+      "installments": null,
+      "cardBrand": null,
+      "cardLastFour": null,
+      "declineCode": null,
+      "createdAt": "2026-10-08T12:01:00.000Z"
+    }
   ]
 }
 ```
+
+`payments` (spec-045, `AdminOrderPaymentDto`) lista todas as cobranças do pedido, da mais nova para a mais antiga: Pix e cada tentativa de cartão. No cartão vêm as parcelas, a bandeira, os últimos 4 dígitos (`null` se o Mercado Pago e a loja não os informaram) e, na recusa, o código do motivo ([pagamentos.md](pagamentos.md#motivo-da-recusa)). No Pix esses campos são `null`. Pedido sem cobrança tem `payments: []`.
 
 O frete segue [frete.md](frete.md): `totalCents = subtotalCents + shippingCents`, e `shipping` traz serviço, prazo em dias úteis e o endereço de entrega. Na retirada, `address` é `null` e `pickupAddress` traz o endereço da loja. Pedidos anteriores à spec-044: `subtotalCents = totalCents`, `shippingCents = 0` e `shipping: null`. A listagem (`AdminOrderListItemDto`) continua só com o total.
 

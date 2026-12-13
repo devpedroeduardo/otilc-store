@@ -7,6 +7,7 @@ import {
   type ProductImageDto,
 } from './catalog';
 import type { OrderStatus } from './checkout';
+import type { AdminOrderPaymentDto } from './payments';
 import { dimensionCmSchema, weightGramsSchema, type AdminOrderShippingDto } from './shipping';
 
 // ---------------------------------------------------------------------------
@@ -209,4 +210,9 @@ export interface AdminOrderDetailDto extends Omit<AdminOrderListItemDto, 'itemCo
   /** `null` em pedidos anteriores ao frete (spec-044). */
   shipping: AdminOrderShippingDto | null;
   items: AdminOrderItemDto[];
+  /**
+   * Cobranças do pedido (Pix e cartão), da mais nova à mais antiga (spec-045). A API sempre manda;
+   * o campo é opcional no tipo só para o painel da loja adotar na spec-046.
+   */
+  payments?: AdminOrderPaymentDto[];
 }

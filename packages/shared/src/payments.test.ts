@@ -68,12 +68,17 @@ test('cobrança recusa QR vazio e imagem que não é base64', () => {
 });
 
 test('todo código de erro tem status HTTP e mensagem em português', () => {
-  assert.deepEqual(pixErrorStatus, { PIX_UNAVAILABLE: 503, ORDER_NOT_PAYABLE: 409 });
+  assert.deepEqual(pixErrorStatus, {
+    PIX_UNAVAILABLE: 503,
+    ORDER_NOT_PAYABLE: 409,
+    PAYMENT_IN_PROGRESS: 409,
+  });
   for (const code of pixErrorCodeSchema.options) {
     assert.ok(pixErrorMessages[code].length > 10, code);
   }
   assert.match(pixErrorMessages.PIX_UNAVAILABLE, /indisponível/);
   assert.match(pixErrorMessages.ORDER_NOT_PAYABLE, /não pode mais ser pago/);
+  assert.match(pixErrorMessages.PAYMENT_IN_PROGRESS, /em análise/);
 });
 
 test('corpo de erro do Pix é reconhecido pelo código', () => {
