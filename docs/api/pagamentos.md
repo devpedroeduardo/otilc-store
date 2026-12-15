@@ -7,7 +7,7 @@ Schemas e DTOs citados aqui estão em [`packages/shared/src/payments.ts`](../../
 
 - **O valor nunca vem do navegador.** A cobrança usa sempre `orders.totalCents`, lido do banco. Nenhum endpoint aceita valor no corpo.
 - O número do cartão, a validade, o CVV e o nome do titular nunca chegam à API: o Card Payment Brick, no navegador, troca esses dados por um token de uso único. O token e o documento do pagador (CPF ou CNPJ) são repassados ao Mercado Pago e não ficam em coluna, log, mensagem de erro nem resposta.
-- A loja usa só a API de Orders do Mercado Pago (`/v1/orders`, spec-021): cada cobrança, Pix ou cartão, é uma order com uma transação. `payments.method` diz qual (`pix` ou `credit_card`; as cobranças anteriores à spec-045 são `pix`). `payments.provider_payment_id` guarda o id da order (`ORD` seguido de 26 a 40 letras maiúsculas e dígitos, `mercadoPagoOrderIdSchema`); o id da transação (`PAY…`) não é guardado. Id fora desse formato nunca chega ao Mercado Pago.
+- A loja usa só a API de Orders do Mercado Pago (`/v1/orders`, spec-021): cada cobrança, Pix ou cartão, é uma order com uma transação. `payments.method` diz qual (`pix` ou `credit_card`; as cobranças anteriores à spec-045 são `pix`). `payments.provider_payment_id` guarda o id da order (`ORD` seguido de 26 a 40 letras maiúsculas e dígitos, `mercadoPagoOrderIdSchema`); o id da transação (`PAY…`) não é guardado. Id fora desse formato nunca chega ao Mercado Pago. Enquanto a loja não conhece a order de uma cobrança no cartão, a coluna guarda o marcador `SEM-ORDER-<id da cobrança>` (ver [Cartão sem resposta do Mercado Pago](#cartão-sem-resposta-do-mercado-pago)).
 - O status do pagamento vem só da API do Mercado Pago (`GET /v1/orders/{id}`). A notificação do webhook é só um aviso para ir conferir; o status escrito no corpo dela é ignorado.
 - Uma transição só. Webhook, verificação sob demanda, conciliação periódica e cancelamento do Pix expirado usam a mesma função para mudar o pedido. A mudança `PENDING_PAYMENT → PAID` é condicional e acontece uma vez, com o mesmo efeito no estoque do painel (`reserved -= qtd` e `stock -= qtd`, ver [admin.md](admin.md)).
 - IDs na rota são UUID; ID malformado responde `400`, ID inexistente `404`. As rotas seguem o limite global de requisições (120/min por IP, `429`), menos o webhook, que tem limite próprio de 600/min por IP, e `POST /api/orders/:id/card`, com 10/min por IP (o mesmo do `POST /api/orders`).
@@ -38,13 +38,13 @@ Formato padrão do NestJS. Os erros próprios do Pix trazem também `code` (`pix
 
 Os erros de `POST /api/orders/:id/card` seguem o mesmo formato, com `cardErrorResponseSchema` e os textos de `cardErrorMessages`:
 
-| `code`                     | Status | Quando                                                                                                                                         |
-| -------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `INSTALLMENTS_NOT_ALLOWED` | `400`  | Parcelas acima de `MP_MAX_INSTALLMENTS` (o schema já recusa menos de 1 e mais de 12)                                                           |
-| `ORDER_NOT_PAYABLE`        | `409`  | Como no Pix. Também quando o Pix pendente do pedido já tinha sido pago ao ser cancelado                                                        |
-| `PAYMENT_IN_PROGRESS`      | `409`  | O pedido tem uma cobrança no cartão `PENDING` (em análise ou ainda sem resultado)                                                              |
-| `CARD_ATTEMPTS_EXCEEDED`   | `409`  | O pedido já tem 5 cobranças no cartão (`CARD_MAX_ATTEMPTS`). O Pix continua disponível                                                         |
-| `CARD_UNAVAILABLE`         | `503`  | Cartão desligado, Mercado Pago fora, erro HTTP (inclusive `429`), tempo esgotado, resposta fora do formato ou falha ao cancelar o Pix pendente |
+| `code`                     | Status | Quando                                                                                                                          |
+| -------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `INSTALLMENTS_NOT_ALLOWED` | `400`  | Parcelas acima de `MP_MAX_INSTALLMENTS` (o schema já recusa menos de 1 e mais de 12)                                            |
+| `ORDER_NOT_PAYABLE`        | `409`  | Como no Pix. Também quando o Pix pendente do pedido já tinha sido pago ao ser cancelado                                         |
+| `PAYMENT_IN_PROGRESS`      | `409`  | O pedido tem uma cobrança no cartão `PENDING` (em análise ou ainda sem resposta do Mercado Pago)                                |
+| `CARD_ATTEMPTS_EXCEEDED`   | `409`  | O pedido já tem 5 cobranças no cartão com order no Mercado Pago (`CARD_MAX_ATTEMPTS`). O Pix continua disponível                |
+| `CARD_UNAVAILABLE`         | `503`  | Cartão desligado, criação recusada pelo Mercado Pago sem order (`400`, `401`, `403`, `429`) ou falha ao cancelar o Pix pendente |
 
 ```json
 {
@@ -170,14 +170,15 @@ Ordem do processamento:
 
 1. Corpo inválido: `400` com os erros do Zod. Parcelas acima de `MP_MAX_INSTALLMENTS`: `400 INSTALLMENTS_NOT_ALLOWED`. Cartão desligado: `503 CARD_UNAVAILABLE`.
 2. Pedido inexistente: `404`. Pedido fora de `PENDING_PAYMENT` ou vencido: `409 ORDER_NOT_PAYABLE`.
-3. Cobrança `PENDING` no cartão (em análise): `409 PAYMENT_IN_PROGRESS`, sem chamar o Mercado Pago. Já com 5 cobranças no cartão: `409 CARD_ATTEMPTS_EXCEEDED`. As duas checagens se repetem no passo 4, sob a trava; aqui elas só evitam a fila.
-4. Com a trava do pedido (a mesma da criação do Pix), a API relê o pedido e as cobranças: pedido não pagável dá `409 ORDER_NOT_PAYABLE`; cobrança no cartão `PENDING` dá `409 PAYMENT_IN_PROGRESS` (outra tentativa já gravada e ainda sem resultado); 5 cobranças no cartão dão `409 CARD_ATTEMPTS_EXCEEDED`. Como a trava é por pedido, tentativas simultâneas nunca passam de 5.
-5. Ainda com a trava, um Pix `PENDING` é cancelado no Mercado Pago pelo mesmo caminho do painel (spec-019). Só a requisição que vai criar a cobrança cancela o Pix, e nenhum Pix novo entra no meio. Nenhuma linha de estoque fica travada; a transação do cartão só leu até aqui. Cancelado: segue. Já pago: a transição aplica o pagamento e a resposta é `409 ORDER_NOT_PAYABLE`. Falhou ou o Pix continua pendente: `503 CARD_UNAVAILABLE`, e o Pix segue valendo.
-6. Cria a order no Mercado Pago (`POST /v1/orders`) com `X-Idempotency-Key: otilc-card-<id do pedido>-<tentativa>`. Falha (rede, tempo esgotado, `4xx` ou `5xx` sem order no corpo, resposta fora do formato): `503 CARD_UNAVAILABLE`, nada é gravado e a tentativa não conta. A próxima chamada repete a mesma chave: se o Mercado Pago chegou a criar a order, ele devolve a mesma.
-7. Grava a cobrança `PENDING` com o pedido travado, mesmo que o pedido tenha deixado de ser pagável durante a chamada (o cartão pode ter sido cobrado). Depois do commit, a resposta do Mercado Pago passa pela mesma transição do webhook. Aprovado na hora: o pedido vira `PAID`, o estoque baixa e o e-mail de confirmação entra na fila, como no Pix. O webhook que chega depois encontra a cobrança `APPROVED` e não muda nada.
-8. Se o pedido deixou de ser pagável durante a chamada, a cobrança ainda `PENDING` é cancelada no Mercado Pago e a resposta é `409 ORDER_NOT_PAYABLE`. Uma aprovação nesse caso segue a regra do prazo: `PAID_AFTER_EXPIRY` (ou `DUPLICATE_PAYMENT`, se o pedido foi pago por outro caminho), sem pagar o pedido. O cartão pode já ter sido cobrado quando o `409` chega ao cliente: o alerta aparece no painel e o estorno é manual, pelo painel do Mercado Pago, como no Pix pago depois do prazo.
+3. Cobrança `PENDING` no cartão: `409 PAYMENT_IN_PROGRESS`, sem chamar o Mercado Pago. Já com 5 cobranças no cartão: `409 CARD_ATTEMPTS_EXCEEDED`. As duas checagens se repetem no passo 4, sob a trava; aqui elas só evitam a fila.
+4. Com a trava do pedido (a mesma da criação do Pix), a API relê as cobranças e o pedido: cobrança no cartão `PENDING` dá `409 PAYMENT_IN_PROGRESS`; 5 cobranças no cartão dão `409 CARD_ATTEMPTS_EXCEEDED`; pedido não pagável dá `409 ORDER_NOT_PAYABLE`. Como a trava é por pedido, tentativas simultâneas nunca passam de 5. Só contam as cobranças que tiveram order no Mercado Pago.
+5. Ainda com a trava, um Pix `PENDING` é cancelado no Mercado Pago pelo mesmo caminho do painel (spec-019). Só a requisição que vai criar a cobrança cancela o Pix, e nenhum Pix novo entra no meio. Nenhuma linha de estoque fica travada. Cancelado: segue. Já pago: a transição aplica o pagamento e a resposta é `409 ORDER_NOT_PAYABLE`. Falhou ou o Pix continua pendente: `503 CARD_UNAVAILABLE`, e o Pix segue valendo.
+6. Relê o pedido mais uma vez, agora com a linha travada. O webhook, o `GET /payment` e a conciliação podem ter acabado de pagá-lo pelo Pix: nesse caso, `409 ORDER_NOT_PAYABLE` sem cobrar o cartão. Se ele ainda pode ser pago, grava a cobrança `PENDING`, sem id de order, e faz o commit.
+7. Cria a order no Mercado Pago (`POST /v1/orders`), já sem transação nem trava no banco, com `X-Idempotency-Key: otilc-card-<id da cobrança>` e `external_reference: card-<id da cobrança>`, as duas únicas por tentativa. `400`, `401`, `403` e `429` provam que não houve order: a cobrança vira `CANCELLED`, não conta no limite e a resposta é `503 CARD_UNAVAILABLE`. Qualquer outra falha é incerta, porque o cartão pode ter sido cobrado: a cobrança segue `PENDING` e a resposta é `201` (ver [Cartão sem resposta do Mercado Pago](#cartão-sem-resposta-do-mercado-pago)).
+8. Grava o id da order na cobrança e passa a resposta do Mercado Pago pela mesma transição do webhook. Aprovado na hora: o pedido vira `PAID`, o estoque baixa e o e-mail de confirmação entra na fila, como no Pix. O webhook que chega antes, junto ou depois não vende de novo.
+9. Pedido pago por esta cobrança: `201`, mesmo que o prazo tenha passado entre a aprovação e a gravação. Se o pedido deixou de ser pagável por outro motivo durante a chamada, a cobrança ainda `PENDING` é cancelada no Mercado Pago e a resposta é `409 ORDER_NOT_PAYABLE`. Uma aprovação nesse caso vira `PAID_AFTER_EXPIRY` (ou `DUPLICATE_PAYMENT`, se o pedido foi pago por outro caminho), sem pagar o pedido. O cartão pode já ter sido cobrado quando o `409` chega ao cliente: o alerta aparece no painel e o estorno é manual, pelo painel do Mercado Pago, como no Pix pago depois do prazo.
 
-Resposta `201` com o `CardChargeDto`, qualquer que seja o resultado: `APPROVED`, `PENDING` (em análise) ou `REJECTED` com o `declineCode`. Recusado, o cliente pode tentar de novo, com outro cartão ou com Pix, até o pedido vencer ou chegar a 5 tentativas no cartão.
+Resposta `201` com o `CardChargeDto`, qualquer que seja o resultado: `APPROVED`, `PENDING` (em análise ou sem resposta do Mercado Pago) ou `REJECTED` com o `declineCode`. Recusado, o cliente pode tentar de novo, com outro cartão ou com Pix, até o pedido vencer ou chegar a 5 tentativas no cartão.
 
 Corpo enviado ao Mercado Pago (valores fictícios):
 
@@ -276,7 +277,7 @@ Sem corpo, sem chamar o Mercado Pago. A página usa a resposta para montar o Bri
 }
 ```
 
-`enabled` é `false` quando o Mercado Pago está desligado no ambiente. `maxInstallments` é o `MP_MAX_INSTALLMENTS`. `attemptsLeft` é `5` menos as cobranças no cartão do pedido, nunca abaixo de 0. A resposta sai em qualquer status do pedido; a página decide pelo `orderStatus` e pelo `expiresAt`. Pedido inexistente: `404`.
+`enabled` é `false` quando o Mercado Pago está desligado no ambiente. `maxInstallments` é o `MP_MAX_INSTALLMENTS`. `attemptsLeft` é `5` menos as cobranças no cartão do pedido que tiveram order no Mercado Pago, nunca abaixo de 0. A resposta sai em qualquer status do pedido; a página decide pelo `orderStatus` e pelo `expiresAt`. Pedido inexistente: `404`.
 
 ### `POST /api/webhooks/mercadopago` — notificação do Mercado Pago
 
@@ -309,7 +310,7 @@ Processamento, nesta ordem:
 1. Query validada (`mercadoPagoWebhookQuerySchema`): `data.id` alfanumérico, até 64 caracteres, de qualquer tipo de notificação. Inválida: `400`. Outros campos da query, como `data.external_reference`, são descartados.
 2. Assinatura: o header `x-signature` traz `ts` e `v1`. A API calcula HMAC-SHA256 com `MP_WEBHOOK_SECRET` sobre o texto `id:<data.id>;request-id:<x-request-id>;ts:<ts>;` (`data.id` da query como recebido; também vale a forma em minúsculas, que a documentação do Mercado Pago pede para id alfanumérico, como o das orders) e compara com `v1` usando `timingSafeEqual`, conferindo o tamanho antes. O `ts` é aceito em milissegundos (13 dígitos, como no exemplo canônico da documentação oficial) ou em segundos (até 11 dígitos, como no exemplo de 10 dígitos); outro tamanho é `401`. O texto assinado usa o `ts` cru, como veio no header; a janela usa o valor convertido para o mesmo instante e exige que ele esteja a no máximo 5 minutos do relógio do servidor. Header ausente, repetido ou malformado, `x-request-id` ausente, assinatura diferente ou `ts` fora da janela: `401`, nada é gravado. Fonte do texto assinado: SDK oficial `mercadopago/sdk-nodejs` (`src/utils/webhook`); a unidade do `ts` aparece nos dois formatos na documentação, por isso os dois são aceitos. Com o Pix desligado (variáveis ausentes), o webhook responde `503`.
 3. Corpo validado (`mercadoPagoWebhookBodySchema`): só `type` e `data.id` são lidos; todo o resto, inclusive qualquer status, é descartado. Inválido, ou `data.id` do corpo diferente do da query: `400`.
-4. `type` diferente de `order` (inclusive `payment`, da API de Pagamentos): `200`, ignorada, sem consultar o Mercado Pago. Com `type=order`, o `data.id` precisa ser id de order (`mercadoPagoOrderIdSchema`); senão (ex.: numérico): `400`. Order que não é de nenhuma cobrança da loja: `200`, ignorada **sem** registrar o `x-request-id` (se a notificação chegou antes de a cobrança ser gravada, o reenvio é processado normalmente).
+4. `type` diferente de `order` (inclusive `payment`, da API de Pagamentos): `200`, ignorada, sem consultar o Mercado Pago. Com `type=order`, o `data.id` precisa ser id de order (`mercadoPagoOrderIdSchema`); senão (ex.: numérico): `400`. Order que não é de nenhuma cobrança da loja: se há cobrança no cartão sem order, a API consulta a order e confere pela `external_reference` se é a dela; senão, `200`, ignorada **sem** registrar o `x-request-id` (se a notificação chegou antes de a cobrança ser gravada, o reenvio é processado normalmente).
 5. `x-request-id` já registrado em `payment_notifications`: `200`, sem reprocessar.
 6. Consulta a order no Mercado Pago (`GET /v1/orders/{id}`, fora da transação) e, numa transação, aplica a transição e registra o `x-request-id`. Se a consulta ou a transação falhar: `500`, nada é registrado, e o reenvio do Mercado Pago é processado normalmente.
 
@@ -378,12 +379,23 @@ Os alertas não aparecem na API pública; ficam no banco, no log e no painel de 
 
 O cartão usa a mesma transição, o mesmo webhook, a mesma idempotência por `x-request-id` e a mesma conciliação do Pix. Nenhuma decisão de aprovação vem do navegador.
 
+- A `external_reference` da order do cartão é `card-<id da cobrança>`; a do Pix é o id do pedido. Cada uma tem de bater para a aprovação pagar o pedido.
 - Em análise (`processing/*`, `in_review/*`) ou esperando 3DS (`action_required/*`): a cobrança fica `PENDING` até o webhook ou a conciliação trazerem o resultado. Enquanto isso, nenhuma cobrança nova (cartão ou Pix) entra no pedido.
 - Aprovação depois do prazo: a mesma regra do Pix, `PAID_AFTER_EXPIRY`. O pedido não é pago, o admin vê o alerta e o estorno é manual no painel do Mercado Pago. A API não chama estorno.
 - Estorno (`refunded`), só pelo painel do Mercado Pago: a cobrança vira `REFUNDED` com o alerta `PAYMENT_REVERSED`. O pedido e o estoque não mudam.
 - Contestação (`charged_back`): como no Pix, a cobrança aprovada fica `APPROVED` com o alerta `PAYMENT_REVERSED`, e o pedido e o estoque não mudam. A defesa da contestação é feita no painel do Mercado Pago.
 - O painel continua recusando marcar como pago um pedido com cobrança `REFUNDED` ou com `PAYMENT_REVERSED` (spec-035), seja de Pix ou de cartão.
 - A expiração do pedido e o painel (ao marcar pago ou cancelar) cancelam no Mercado Pago a cobrança `PENDING` do pedido, de qualquer meio, pelo caminho descrito em [Cancelamento do Pix quando o pedido expira](#cancelamento-do-pix-quando-o-pedido-expira).
+
+### Cartão sem resposta do Mercado Pago
+
+A API grava a cobrança no cartão antes de chamar o Mercado Pago. Se a resposta não chega (rede, tempo esgotado, `5xx`, `409`, `402` sem order reconhecível, corpo fora do formato) ou a API cai no meio, a cobrança fica `PENDING`, sem id de order, e o cartão pode ter sido cobrado. O `POST /card` responde `201` com `status: "PENDING"`, como num cartão em análise.
+
+- Bloqueio: enquanto ela está `PENDING`, Pix e cartão respondem `409 PAYMENT_IN_PROGRESS`.
+- Recuperação: o `GET /payment`, a conciliação, o painel e a expiração do pedido buscam a order pela referência da cobrança (`GET /v1/orders?external_reference=card-<id>`, com `begin_date` e `end_date`, que a API exige). O webhook de uma order que a loja não conhece chega ao mesmo resultado pela `external_reference` da order. Achada, a cobrança recebe o id, o estado dela é aplicado pela transição de sempre e a tentativa passa a contar no limite. O marcador `SEM-ORDER-…` nunca é enviado ao Mercado Pago.
+- Liberação: passados 2 minutos da chamada, uma busca que responde que não há order muda a cobrança para `CANCELLED`, e o cliente pode pagar de novo. O prazo é escolha da loja: a documentação do Mercado Pago não diz em quanto tempo uma order nova aparece na busca. Busca com falha ou resultado ambíguo não libera; a conciliação conta a falha e, na 8ª seguida, grava `RECONCILIATION_STOPPED`.
+- Depois da liberação, a conciliação ainda busca a order por 24 horas (ver a seleção, abaixo). Se ela aparecer aprovada, paga o pedido ou gera `DUPLICATE_PAYMENT` ou `PAID_AFTER_EXPIRY`. Se aparecer em análise, a cobrança volta a `PENDING`; com outra cobrança `PENDING` no pedido, ela segue `CANCELLED` e a conciliação a acompanha até o resultado.
+- Painel: marcar como pago ou cancelar o pedido busca a order antes. Sem confirmação do Mercado Pago dentro dos 2 minutos, a resposta é `502` e nada muda.
 
 ## Conciliação periódica
 
@@ -392,6 +404,7 @@ A API confere sozinha os pagamentos com o Mercado Pago (Pix e cartão, pelas mes
 - Seleção, até 50 pagamentos por rodada, os nunca conferidos primeiro (`last_checked_at` nulo, depois o mais antigo):
   - `PENDING` criados há mais de 2 minutos (o webhook costuma chegar antes) e há menos de 24 horas;
   - `APPROVED` nos últimos 7 dias e não conferidos há 6 horas, para pegar estorno e contestação;
+  - cobrança no cartão `CANCELLED` com consulta marcada (`next_check_at`), criada há menos de 24 horas: a tentativa liberada sem order. Vem por último no lote, só nas vagas que sobram, com o backoff abaixo e sem alerta;
   - nunca um pagamento conferido há menos de 20 segundos (pela verificação sob demanda ou por outra rodada);
   - nunca um pagamento em espera de nova tentativa (`next_check_at` no futuro) nem um que chegou ao teto de falhas (ver abaixo).
 - Várias instâncias: a rodada reivindica os pagamentos num único comando (`FOR UPDATE SKIP LOCKED` e `last_checked_at = now()`). Uma instância pula o que outra está reivindicando e, depois do commit, o descarta pela regra dos 20 segundos. Duas rodadas simultâneas nunca consultam o mesmo pagamento.

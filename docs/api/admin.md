@@ -388,7 +388,7 @@ Query: `situacao` (`abertos`, padrão; `resolvidos`; `todos`), `tipo` (opcional,
 }
 ```
 
-`resolvedBy` é o nome do admin que resolveu, ou `null` se o alerta está aberto ou o admin foi removido (`ON DELETE SET NULL`: a data da resolução fica). Nenhum dado do cliente além do que a lista de pedidos já mostra.
+`resolvedBy` é o nome do admin que resolveu, ou `null` se o alerta está aberto ou o admin foi removido (`ON DELETE SET NULL`: a data da resolução fica). Nenhum dado do cliente além do que a lista de pedidos já mostra. `payment.providerPaymentId` é o id da order no Mercado Pago, ou `SEM-ORDER-<id da cobrança>` numa cobrança no cartão cuja order a loja ainda não conhece (ver [Cartão sem resposta do Mercado Pago](./pagamentos.md#cartão-sem-resposta-do-mercado-pago)).
 
 ### `POST /api/admin/alerts/:id/resolve`
 
