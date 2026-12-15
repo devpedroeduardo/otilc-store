@@ -284,8 +284,10 @@ export const adminSessions = pgTable(
 );
 
 /**
- * Cobranças Pix no Mercado Pago. O status vem só da consulta à API do provedor, nunca do corpo do
- * webhook. No máximo uma cobrança PENDING por pedido (índice único parcial).
+ * Cobranças no Mercado Pago, Pix ou cartão de crédito (spec-045). O status vem só da consulta à API
+ * do provedor, nunca do corpo do webhook. No máximo uma cobrança PENDING por pedido, de qualquer
+ * meio (índice único parcial). Do cartão, só bandeira, parcelas, últimos 4 dígitos e o código da
+ * recusa: nunca token, número, validade, CVV, titular ou documento.
  * RLS ligado sem regra de acesso, como as demais tabelas (spec-010).
  */
 export const payments = pgTable(
@@ -298,6 +300,14 @@ export const payments = pgTable(
     provider: varchar('provider', { length: 20 }).notNull().default('mercadopago'),
     providerPaymentId: varchar('provider_payment_id', { length: 64 }).notNull().unique(),
     status: paymentStatus('status').notNull(),
+    // Meio de pagamento (spec-045). As cobranças de antes dele são Pix.
+    method: varchar('method', { length: 20 }).notNull().default('pix'),
+    // Só cartão: parcelas, bandeira (`payment_method.id` do Mercado Pago), últimos 4 dígitos e o
+    // código curto da recusa (`cardDeclineCodeSchema`).
+    installments: integer('installments'),
+    cardBrand: varchar('card_brand', { length: 30 }),
+    cardLastFour: varchar('card_last_four', { length: 4 }),
+    declineCode: varchar('decline_code', { length: 30 }),
     // Cópia do total do pedido no momento da cobrança, em centavos.
     amountCents: integer('amount_cents').notNull(),
     qrCode: text('qr_code'),
@@ -325,6 +335,28 @@ export const payments = pgTable(
     check('payments_provider_valid', sql`${t.provider} = 'mercadopago'`),
     check('payments_amount_positive', sql`${t.amountCents} > 0`),
     check('payments_check_failures_non_negative', sql`${t.checkFailures} >= 0`),
+    check('payments_method_valid', sql`${t.method} IN ('pix', 'credit_card')`),
+    check(
+      'payments_installments_range',
+      sql`${t.installments} IS NULL OR ${t.installments} BETWEEN 1 AND 12`,
+    ),
+    check(
+      'payments_card_last_four_format',
+      sql`${t.cardLastFour} IS NULL OR ${t.cardLastFour} ~ '^[0-9]{4}$'`,
+    ),
+    check(
+      'payments_decline_code_valid',
+      sql`${t.declineCode} IS NULL OR ${t.declineCode} IN ('INSUFFICIENT_FUNDS', 'INVALID_DATA', 'REJECTED_BY_BANK', 'CALL_FOR_AUTHORIZE', 'INVALID_INSTALLMENTS', 'TRY_AGAIN', 'TRY_OTHER_CARD')`,
+    ),
+    // Pix sempre com o QR; os campos de cartão só no cartão, e nele parcelas e bandeira são obrigatórias.
+    check(
+      'payments_pix_fields',
+      sql`${t.method} <> 'pix' OR (${t.qrCode} IS NOT NULL AND ${t.qrCodeBase64} IS NOT NULL AND ${t.installments} IS NULL AND ${t.cardBrand} IS NULL AND ${t.cardLastFour} IS NULL AND ${t.declineCode} IS NULL)`,
+    ),
+    check(
+      'payments_card_fields',
+      sql`${t.method} <> 'credit_card' OR (${t.installments} IS NOT NULL AND ${t.cardBrand} IS NOT NULL AND ${t.qrCode} IS NULL AND ${t.qrCodeBase64} IS NULL)`,
+    ),
   ],
 ).enableRLS();
 

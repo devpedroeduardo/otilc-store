@@ -1,10 +1,17 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, count, desc, eq, sql } from 'drizzle-orm';
-import type { OrderStatus, PixChargeDto } from '@otilc/shared';
+import type { OrderStatus, PaymentChargeDto, PaymentMethod, PixChargeDto } from '@otilc/shared';
 import { ENV, pixConfig, type Env } from '../config/env';
 import { DB, type Database } from '../db/client';
 import { orders, payments } from '../db/schema';
 import { PIX_PROVIDER, isOrderId, toChargeStatus, type PixProvider } from './mercadopago.client';
+import {
+  ChargeCreationGate,
+  PIX_CREATE_CONCURRENCY,
+  chargeCreateLockKey,
+} from './charge-creation-gate';
+import { isOrderlessMarker } from './card-attempt';
+import { toCardDto } from './card-charge-dto';
 import { PaymentTransitionService } from './payment-transition.service';
 import { pixError } from './pix-errors';
 import { PIX_EXPIRATION_TIME, pixExpiresAt } from './pix-expiration';
@@ -12,14 +19,8 @@ import { PIX_EXPIRATION_TIME, pixExpiresAt } from './pix-expiration';
 /** Intervalo mínimo entre duas consultas sob demanda ao Mercado Pago para o mesmo pedido. */
 export const ON_DEMAND_CHECK_SECONDS = 20;
 
-/**
- * Teto de criações de Pix simultâneas por instância (spec-022). Cada criação segura uma conexão
- * durante a chamada ao Mercado Pago (até 10 s); com 4 do pool de 10, sobram 6 para o resto da API
- * (catálogo, checkout, webhook, painel, consultas e os jobs de expiração e conciliação).
- */
-export const PIX_CREATE_CONCURRENCY = 4;
-/** Espera máxima, em memória e sem conexão, por uma vaga de criação; depois disso, 503. */
-export const PIX_CREATE_WAIT_MS = 5_000;
+// O teto e a espera valem para Pix e cartão juntos (spec-045); continuam exportados daqui.
+export { PIX_CREATE_CONCURRENCY, PIX_CREATE_WAIT_MS } from './charge-creation-gate';
 
 type PaymentRow = typeof payments.$inferSelect;
 
@@ -31,15 +32,13 @@ type CreateOutcome =
 @Injectable()
 export class PixService {
   private readonly logger = new Logger(PixService.name);
-  /** Última criação de cada pedido nesta instância: as do mesmo pedido entram em fila. */
-  private readonly creating = new Map<string, Promise<void>>();
-  private readonly slots = new Semaphore(PIX_CREATE_CONCURRENCY);
 
   constructor(
     @Inject(DB) private readonly db: Database,
     @Inject(ENV) private readonly env: Env,
     @Inject(PIX_PROVIDER) private readonly provider: PixProvider | null,
     @Inject(PaymentTransitionService) private readonly transition: PaymentTransitionService,
+    @Inject(ChargeCreationGate) private readonly gate: ChargeCreationGate,
   ) {}
 
   /**
@@ -52,37 +51,21 @@ export class PixService {
    * Pago criava o Pix, nada é gravado, o Pix é cancelado lá e a resposta é ORDER_NOT_PAYABLE.
    * Antes do banco, duas filas em memória poupam o pool de conexões: as chamadas do mesmo pedido
    * esperam a anterior terminar, e no máximo `PIX_CREATE_CONCURRENCY` criações por instância seguram
-   * conexão ao mesmo tempo. A trava no banco continua valendo entre instâncias.
+   * conexão ao mesmo tempo, somando as de cartão (`ChargeCreationGate`). A trava no banco continua
+   * valendo entre instâncias, e é a mesma da criação no cartão (spec-045).
+   * Com uma cobrança no cartão PENDING (em análise), a resposta é PAYMENT_IN_PROGRESS.
    */
   createCharge(orderId: string): Promise<{ charge: PixChargeDto; created: boolean }> {
-    const previous = this.creating.get(orderId) ?? Promise.resolve();
-    const current = previous.then(() =>
-      this.withSlot(orderId, () => this.createChargeNow(orderId)),
+    return this.gate.run(
+      orderId,
+      () => this.createChargeNow(orderId),
+      () => {
+        this.logger.warn(
+          `Pix do pedido ${orderId} recusado: ${PIX_CREATE_CONCURRENCY} criações em andamento.`,
+        );
+        return pixError('PIX_UNAVAILABLE');
+      },
     );
-    const settled = current.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.creating.set(orderId, settled);
-    void settled.then(() => {
-      if (this.creating.get(orderId) === settled) this.creating.delete(orderId);
-    });
-    return current;
-  }
-
-  /** Roda `fn` com uma das vagas de criação; sem vaga em `PIX_CREATE_WAIT_MS`, 503. */
-  private async withSlot<T>(orderId: string, fn: () => Promise<T>): Promise<T> {
-    if (!(await this.slots.acquire(PIX_CREATE_WAIT_MS))) {
-      this.logger.warn(
-        `Pix do pedido ${orderId} recusado: ${PIX_CREATE_CONCURRENCY} criações em andamento.`,
-      );
-      throw pixError('PIX_UNAVAILABLE');
-    }
-    try {
-      return await fn();
-    } finally {
-      this.slots.release();
-    }
   }
 
   private async createChargeNow(
@@ -115,7 +98,7 @@ export class PixService {
     // no rollback (erro e timeout inclusive), e a chave é o hash de 64 bits do id do pedido.
     const result = await this.db.transaction(async (tx): Promise<CreateOutcome> => {
       await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`otilc-pix-create:${orderId}`}, 0))`,
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${chargeCreateLockKey(orderId)}, 0))`,
       );
 
       // Quem esperou a trava relê o pedido: ele pode ter sido pago, cancelado ou vencido enquanto a
@@ -131,12 +114,17 @@ export class PixService {
       const pending = await tx.query.payments.findFirst({
         where: and(eq(payments.orderId, orderId), eq(payments.status, 'PENDING')),
       });
-      if (pending) return { kind: 'charge', charge: toDto(pending, current), created: false };
+      if (pending?.method === 'pix') {
+        return { kind: 'charge', charge: toDto(pending, current), created: false };
+      }
+      // Cartão em análise: nenhuma cobrança nova até o Mercado Pago decidir (spec-045).
+      if (pending) throw pixError('PAYMENT_IN_PROGRESS');
 
+      // A tentativa conta só os Pix do pedido: as do cartão têm chave própria (spec-045).
       const [{ attempts }] = await tx
         .select({ attempts: count() })
         .from(payments)
-        .where(eq(payments.orderId, orderId));
+        .where(and(eq(payments.orderId, orderId), eq(payments.method, 'pix')));
       const expiresAt = pixExpiresAt(new Date());
 
       let remote;
@@ -214,21 +202,45 @@ export class PixService {
       );
       throw pixError('PIX_UNAVAILABLE');
     }
+    if (existing.method !== 'pix') throw pixError('PAYMENT_IN_PROGRESS');
     return { charge: await this.withOrder(existing), created: false };
   }
 
-  /**
-   * Cobrança mais recente do pedido. Se ela está PENDING e o pedido PENDING_PAYMENT, consulta o
-   * Mercado Pago no máximo uma vez a cada 20 s por pedido: a reserva da vez é um UPDATE atômico
-   * de `last_checked_at`, e só quem recebeu a linha consulta. Falha do provedor não vira erro.
-   * Cobrança com id antigo (numérico, de antes da API de Orders) não é consultada: só log.
-   */
+  /** Cobrança Pix mais recente do pedido (`GET /pix`), conferida no Mercado Pago como abaixo. */
   async getCharge(orderId: string): Promise<PixChargeDto> {
-    let payment = await this.latest(orderId);
-    if (!payment) throw new NotFoundException('Cobrança Pix não encontrada.');
-    let charge = await this.withOrder(payment);
+    const { payment, order } = await this.latestChecked(
+      orderId,
+      'pix',
+      'Cobrança Pix não encontrada.',
+    );
+    return toDto(payment, order);
+  }
 
-    if (this.provider && charge.status === 'PENDING' && charge.orderStatus === 'PENDING_PAYMENT') {
+  /** Cobrança mais recente do pedido, de qualquer meio (`GET /payment`, spec-045). */
+  async getLatestCharge(orderId: string): Promise<PaymentChargeDto> {
+    const { payment, order } = await this.latestChecked(orderId, null, 'Cobrança não encontrada.');
+    if (payment.method === 'credit_card') return toCardDto(payment, order, null);
+    return { method: 'pix', ...toDto(payment, order) };
+  }
+
+  /**
+   * Cobrança mais recente do pedido (só do `method` pedido, se vier). Se ela está PENDING e o
+   * pedido PENDING_PAYMENT, consulta o Mercado Pago no máximo uma vez a cada 20 s por pedido: a
+   * reserva da vez é um UPDATE atômico de `last_checked_at`, e só quem recebeu a linha consulta.
+   * Falha do provedor não vira erro. Cobrança com id antigo (numérico, de antes da API de Orders)
+   * não é consultada: só log. No cartão ainda sem order, a consulta é a busca pela referência
+   * (spec-045): ela recupera a cobrança ou, passado o prazo, libera o pedido.
+   */
+  private async latestChecked(
+    orderId: string,
+    method: PaymentMethod | null,
+    notFound: string,
+  ): Promise<{ payment: PaymentRow; order: { status: OrderStatus; expiresAt: Date } }> {
+    let payment = await this.latest(orderId, method);
+    if (!payment) throw new NotFoundException(notFound);
+    let order = await this.orderOf(payment);
+
+    if (this.provider && payment.status === 'PENDING' && order.status === 'PENDING_PAYMENT') {
       const reserved = await this.db
         .update(payments)
         .set({ lastCheckedAt: sql`now()` })
@@ -240,23 +252,25 @@ export class PixService {
           ),
         )
         .returning({ id: payments.id });
-      if (reserved.length > 0 && !isOrderId(payment.providerPaymentId)) {
+      const { providerPaymentId } = payment;
+      const legacy = !isOrderId(providerPaymentId) && !isOrderlessMarker(providerPaymentId);
+      if (reserved.length > 0 && legacy) {
         this.logger.warn(
           `Verificação do pagamento ${payment.id} pulada: id do provedor não é de order.`,
         );
       } else if (reserved.length > 0) {
         try {
-          await this.transition.sync(payment.providerPaymentId);
+          await this.transition.sync(providerPaymentId);
         } catch (err) {
           this.logger.warn(
-            `Verificação do Pix do pedido ${orderId} falhou: ${(err as Error).message}`,
+            `Verificação do pagamento do pedido ${orderId} falhou: ${(err as Error).message}`,
           );
         }
-        payment = (await this.latest(orderId)) ?? payment;
-        charge = await this.withOrder(payment);
+        payment = (await this.latest(orderId, method)) ?? payment;
+        order = await this.orderOf(payment);
       }
     }
-    return charge;
+    return { payment, order };
   }
 
   /** Cancela no Mercado Pago um Pix que não foi gravado. Ids no log, nunca dados do cliente. */
@@ -281,54 +295,26 @@ export class PixService {
     });
   }
 
-  private latest(orderId: string) {
+  private latest(orderId: string, method: PaymentMethod | null) {
     return this.db.query.payments.findFirst({
-      where: eq(payments.orderId, orderId),
+      where: method
+        ? and(eq(payments.orderId, orderId), eq(payments.method, method))
+        : eq(payments.orderId, orderId),
       orderBy: [desc(payments.createdAt)],
     });
   }
 
-  private async withOrder(payment: PaymentRow): Promise<PixChargeDto> {
+  private async orderOf(payment: PaymentRow): Promise<{ status: OrderStatus; expiresAt: Date }> {
     const order = await this.db.query.orders.findFirst({
       where: eq(orders.id, payment.orderId),
       columns: { status: true, expiresAt: true },
     });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
-    return toDto(payment, order);
-  }
-}
-
-/** Semáforo em memória: até `max` vagas; quem não acha vaga espera na fila até `waitMs`. */
-class Semaphore {
-  private active = 0;
-  private readonly queue: (() => void)[] = [];
-
-  constructor(private readonly max: number) {}
-
-  /** `true` com a vaga garantida (devolva com `release`); `false` se a espera esgotou. */
-  acquire(waitMs: number): Promise<boolean> {
-    if (this.active < this.max) {
-      this.active++;
-      return Promise.resolve(true);
-    }
-    return new Promise((resolve) => {
-      const grant = () => {
-        clearTimeout(timer);
-        resolve(true);
-      };
-      const timer = setTimeout(() => {
-        this.queue.splice(this.queue.indexOf(grant), 1);
-        resolve(false);
-      }, waitMs);
-      this.queue.push(grant);
-    });
+    return order;
   }
 
-  /** Passa a vaga direto para o próximo da fila, ou a libera. */
-  release(): void {
-    const next = this.queue.shift();
-    if (next) next();
-    else this.active--;
+  private async withOrder(payment: PaymentRow): Promise<PixChargeDto> {
+    return toDto(payment, await this.orderOf(payment));
   }
 }
 

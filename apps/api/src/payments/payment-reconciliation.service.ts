@@ -1,9 +1,11 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import type { PaymentMethod } from '@otilc/shared';
 import { ENV, type Env } from '../config/env';
 import { DB, type Database } from '../db/client';
 import { jobFailed, runJob } from '../observability/job-context';
 import { payments } from '../db/schema';
+import { ORDERLESS_PATTERN, RELEASED_WATCH_HOURS, isOrderlessMarker } from './card-attempt';
 import { PIX_PROVIDER, PixProviderError, isOrderId, type PixProvider } from './mercadopago.client';
 import { PaymentTransitionService } from './payment-transition.service';
 import { skipIfRunning } from './skip-if-running';
@@ -29,6 +31,7 @@ export interface ReconciliationResult {
 /** Pagamento reivindicado por uma rodada, com o estado de antes da reivindicação. */
 interface ClaimedPayment {
   id: string;
+  status: (typeof payments.$inferSelect)['status'];
   orderId: string;
   providerPaymentId: string;
   previous: Date | null;
@@ -94,6 +97,8 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
    * Uma rodada. Seleciona até 50 pagamentos, os nunca conferidos primeiro:
    * - PENDING criados há mais de 2 min (o webhook chega antes) e há menos de 24 h;
    * - APPROVED nos últimos 7 dias e não conferidos há 6 h (estorno ou contestação);
+   * - cartão CANCELLED com consulta marcada, criado há menos de 24 h: a tentativa liberada sem order
+   *   ou em análise (spec-045). Vem por último, então nunca tira o lugar das outras no lote;
    * - nunca um conferido há menos de 20 s (verificação sob demanda ou outra instância);
    * - nunca um em backoff (`next_check_at` no futuro) nem um no teto de falhas (spec-020).
    *
@@ -127,6 +132,12 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
                 lt(payments.lastCheckedAt, sql`now() - interval '6 hours'`),
               ),
             ),
+            and(
+              eq(payments.status, 'CANCELLED'),
+              eq(payments.method, 'credit_card'),
+              isNotNull(payments.nextCheckAt),
+              gt(payments.createdAt, sql`now() - make_interval(hours => ${RELEASED_WATCH_HOURS})`),
+            ),
           ),
           or(
             isNull(payments.lastCheckedAt),
@@ -140,7 +151,10 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
         ),
       )
       .orderBy(
-        sql`CASE WHEN ${payments.providerPaymentId} LIKE 'ORD%' THEN 0 ELSE 1 END`,
+        sql`CASE WHEN ${payments.status} = 'CANCELLED' THEN 2
+          WHEN ${payments.providerPaymentId} LIKE 'ORD%' THEN 0
+          WHEN ${payments.providerPaymentId} LIKE ${ORDERLESS_PATTERN} THEN 0
+          ELSE 1 END`,
         sql`${payments.lastCheckedAt} ASC NULLS FIRST`,
       )
       .limit(RECONCILIATION_BATCH)
@@ -158,6 +172,7 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
       .where(eq(payments.id, due.id))
       .returning({
         id: payments.id,
+        status: payments.status,
         orderId: payments.orderId,
         providerPaymentId: payments.providerPaymentId,
         previous: due.previous,
@@ -168,7 +183,7 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
     let failed = 0;
     const skipped: string[] = [];
     for (const payment of claimed) {
-      if (!isOrderId(payment.providerPaymentId)) {
+      if (!isOrderId(payment.providerPaymentId) && !isOrderlessMarker(payment.providerPaymentId)) {
         skipped.push(payment.id);
         this.logger.warn(
           `Conciliação do pagamento ${payment.id} pulada por ${LEGACY_ID_PAUSE_HOURS} h: id do provedor não é de order.`,
@@ -183,10 +198,9 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
       } catch (err) {
         failure = (err as Error).message;
       }
-      if (failure !== null) {
-        failed++;
-        await this.recordFailure(payment, failure);
-      }
+      if (failure !== null) failed++;
+      if (payment.status === 'CANCELLED') await this.watchAgain(payment, failure);
+      else if (failure !== null) await this.recordFailure(payment, failure);
     }
     if (skipped.length > 0) {
       await this.db
@@ -199,6 +213,39 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
       this.logger.log(`Conciliação: ${checked} pagamento(s) conferido(s), ${failed} com falha.`);
     }
     return { checked, failed };
+  }
+
+  /**
+   * Remarca a consulta de um cartão liberado que a rodada não resolveu: a order não apareceu, a
+   * busca falhou ou ela segue em análise. Usa o contador e o backoff da conciliação, mas para uma
+   * falha antes do teto: não achar a order é o esperado aqui, então não há alerta, e quem encerra a
+   * espera é a janela de `RELEASED_WATCH_HOURS`. A consulta que resolveu apagou `next_check_at` ou
+   * tirou a cobrança de CANCELLED, e aí nada muda.
+   */
+  private async watchAgain(payment: ClaimedPayment, failure: string | null): Promise<void> {
+    const checks = Math.min(payment.checkFailures + 1, RECONCILIATION_MAX_FAILURES - 1);
+    const delaySeconds =
+      reconciliationDelayMs(checks, this.env.PAYMENT_RECONCILIATION_INTERVAL_MS) / 1000;
+    if (failure !== null) {
+      this.logger.warn(`Busca da cobrança liberada ${payment.id} falhou: ${failure}`);
+    }
+    try {
+      await this.db
+        .update(payments)
+        .set({
+          checkFailures: checks,
+          nextCheckAt: sql`now() + make_interval(secs => ${delaySeconds})`,
+        })
+        .where(
+          and(
+            eq(payments.id, payment.id),
+            eq(payments.status, 'CANCELLED'),
+            isNotNull(payments.nextCheckAt),
+          ),
+        );
+    } catch (err) {
+      this.logger.error(err);
+    }
   }
 
   /**
@@ -289,15 +336,23 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
   }
 
   /**
-   * Cancela no Mercado Pago o Pix pendente de um pedido, antes de o painel marcá-lo como pago ou
-   * cancelado (spec-019). Roda fora de qualquer transação; quem chama decide o que fazer com o
-   * resultado. Sem `provider` e com Pix pendente no banco, devolve `pix_disabled` (o painel recusa).
+   * Cancela no Mercado Pago a cobrança pendente de um pedido, antes de o painel marcá-lo como pago
+   * ou cancelado (spec-019). Com `method`, cancela só a cobrança desse meio: o cartão cancela o Pix
+   * antes de cobrar, sob a trava do pedido (spec-045). Usa as próprias transações, nunca a de quem
+   * chama; quem chama decide o que fazer com o resultado. Sem `provider` e com Pix pendente no
+   * banco, devolve `pix_disabled` (o painel recusa).
    */
-  async cancelPendingCharge(orderId: string): Promise<CancelChargeResult> {
+  async cancelPendingCharge(orderId: string, method?: PaymentMethod): Promise<CancelChargeResult> {
     const [charge] = await this.db
       .select(chargeColumns)
       .from(payments)
-      .where(and(eq(payments.orderId, orderId), eq(payments.status, 'PENDING')));
+      .where(
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.status, 'PENDING'),
+          method ? eq(payments.method, method) : undefined,
+        ),
+      );
     if (!charge) return 'no_charge';
     if (!this.provider) return 'pix_disabled';
     return this.cancelCharge(this.provider, charge);
@@ -314,8 +369,22 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
     provider: PixProvider,
     charge: { id: string; orderId: string; providerPaymentId: string },
   ): Promise<CancelChargeResult> {
-    const { providerPaymentId, orderId } = charge;
+    const { orderId } = charge;
+    let { providerPaymentId } = charge;
     try {
+      if (isOrderlessMarker(providerPaymentId)) {
+        // Cartão ainda sem order (spec-045): a busca a recupera ou, passado o prazo, libera o
+        // pedido. Só uma order achada e ainda pendente segue para o cancelamento.
+        await this.transition.sync(providerPaymentId);
+        const found = await this.db.query.payments.findFirst({
+          where: eq(payments.id, charge.id),
+          columns: { status: true, providerPaymentId: true },
+        });
+        if (!found || found.status !== 'PENDING' || isOrderlessMarker(found.providerPaymentId)) {
+          return this.cancelResult(charge, providerPaymentId);
+        }
+        providerPaymentId = found.providerPaymentId;
+      }
       const remote = await provider.cancelPayment(providerPaymentId).catch((err: unknown) => {
         if (err instanceof PixProviderError && err.notCancellable) {
           return provider.getPayment(providerPaymentId);
@@ -329,6 +398,13 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
       );
       return 'failed';
     }
+    return this.cancelResult(charge, providerPaymentId);
+  }
+
+  private async cancelResult(
+    charge: { id: string; orderId: string },
+    providerPaymentId: string,
+  ): Promise<CancelChargeResult> {
     const after = await this.db.query.payments.findFirst({
       where: eq(payments.id, charge.id),
       columns: { status: true },
@@ -337,7 +413,7 @@ export class PaymentReconciliationService implements OnModuleInit, OnApplication
     if (!after || after.status === 'PENDING') {
       // Resposta que não encerra a cobrança (ex.: status desconhecido): o QR pode continuar vivo.
       this.logger.warn(
-        `Cancelamento do Pix ${providerPaymentId} falhou (pedido ${orderId}): a cobrança continua pendente.`,
+        `Cancelamento do Pix ${providerPaymentId} falhou (pedido ${charge.orderId}): a cobrança continua pendente.`,
       );
       return 'failed';
     }

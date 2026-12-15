@@ -1,6 +1,11 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { mercadoPagoOrderIdSchema, type PixChargeStatus } from '@otilc/shared';
+import {
+  cardChargeSchema,
+  mercadoPagoOrderIdSchema,
+  type PixChargeStatus,
+  type CardPaymentRequest,
+} from '@otilc/shared';
 
 /**
  * Order do Mercado Pago (API de Orders, spec-021) como a loja precisa dela, já validada. Nunca
@@ -44,14 +49,51 @@ export interface CreatePixInput {
   idempotencyKey: string;
 }
 
+export interface CreateCardInput {
+  /** `external_reference` da order, única por cobrança (`cardReference`). */
+  reference: string;
+  orderNumber: number;
+  amountCents: number;
+  /** E-mail do pedido, nunca o do navegador. */
+  payerEmail: string;
+  token: string;
+  /** Bandeira (`payment_method.id`). */
+  paymentMethodId: string;
+  installments: number;
+  /** Documento do pagador, repassado e nunca gravado nem logado. */
+  identification: CardPaymentRequest['payer']['identification'];
+  /** Device ID antifraude, vai no header `X-meli-session-id`. */
+  deviceId: string | null;
+  idempotencyKey: string;
+}
+
+export interface CreatedCardPayment extends ProviderPayment {
+  /** Bandeira que o Mercado Pago cobrou. */
+  cardBrand: string;
+  /** Últimos 4 dígitos, quando a resposta os traz (`card.last_digits`). */
+  cardLastFour: string | null;
+  /** URL do desafio 3DS, só com `action_required/pending_challenge` e URL https do Mercado Pago. */
+  challengeUrl: string | null;
+}
+
 /**
- * As chamadas do Mercado Pago que a loja usa, todas sobre a order do Pix. Os nomes vêm da API de
- * Pagamentos (spec-014) e ficaram para não espalhar a troca de provedor pelo resto do código.
- * Os testes injetam um cliente simulado.
+ * As chamadas do Mercado Pago que a loja usa, sobre a order do Pix e a do cartão (spec-045). Os
+ * nomes vêm da API de Pagamentos (spec-014) e ficaram para não espalhar a troca de provedor pelo
+ * resto do código. Os testes injetam um cliente simulado.
  */
 export interface PixProvider {
   createPixPayment(input: CreatePixInput): Promise<CreatedPixPayment>;
+  /**
+   * Cria a order do cartão. Com `402` (order criada e transação recusada), devolve a order do
+   * corpo, como numa resposta de sucesso: a recusa é um resultado, não uma falha do provedor.
+   */
+  createCardPayment(input: CreateCardInput): Promise<CreatedCardPayment>;
   getPayment(id: string): Promise<ProviderPayment>;
+  /**
+   * Id da order de cartão com esta `external_reference`, criada de `since` para cá; `null` só
+   * quando o Mercado Pago responde que não há nenhuma. Resposta ambígua é `PixProviderError`.
+   */
+  findOrderId(reference: string, since: Date): Promise<string | null>;
   /**
    * Cancela a order do Pix ainda não pago e devolve como ela ficou no Mercado Pago. Se ela não
    * pode mais ser cancelada (já cancelada ou já paga), lança `PixProviderError` com
@@ -70,10 +112,22 @@ export class PixProviderError extends Error {
   override readonly name = 'PixProviderError';
   /** O cancelamento foi recusado porque a order não está mais cancelável (4xx do Mercado Pago). */
   readonly notCancellable: boolean;
+  /**
+   * O Mercado Pago recusou a criação antes de criar a order. Sem esta marca, a falha é incerta: a
+   * order pode existir, e o cartão pode ter sido cobrado.
+   */
+  readonly noOrder: boolean;
+  /** A order consultada não existe (404). */
+  readonly notFound: boolean;
 
-  constructor(message: string, options: { notCancellable?: boolean } = {}) {
+  constructor(
+    message: string,
+    options: { notCancellable?: boolean; noOrder?: boolean; notFound?: boolean } = {},
+  ) {
     super(message);
     this.notCancellable = options.notCancellable ?? false;
+    this.noOrder = options.noOrder ?? false;
+    this.notFound = options.notFound ?? false;
   }
 }
 
@@ -83,7 +137,9 @@ class MercadoPagoHttpError extends PixProviderError {
     readonly httpStatus: number,
     code: string | null,
   ) {
-    super(`Mercado Pago respondeu ${httpStatus}${code ? ` (${code})` : ''}.`);
+    super(`Mercado Pago respondeu ${httpStatus}${code ? ` (${code})` : ''}.`, {
+      notFound: httpStatus === 404,
+    });
   }
 }
 
@@ -110,6 +166,7 @@ export function toChargeStatus(
     case 'created':
     case 'action_required':
     case 'processing':
+    case 'in_review':
       return 'PENDING';
     case 'processed':
       return statusDetail === 'accredited' || statusDetail === 'partially_refunded'
@@ -175,6 +232,30 @@ const createdOrderSchema = orderSchema.extend({
   }),
 });
 
+/**
+ * A order do cartão criada: uma transação só, de cartão de crédito. A resposta ecoa o token em
+ * `payment_method.token`; ele não é lido, e o corpo nunca vai para o log.
+ */
+const createdCardOrderSchema = orderSchema.extend({
+  transactions: z.object({
+    payments: z
+      .array(
+        z.object({
+          payment_method: z.object({
+            id: z.string().regex(/^[a-z][a-z0-9_]{1,29}$/),
+            type: z.literal('credit_card'),
+            transaction_security: z.object({ url: z.string().max(2000).nullish() }).nullish(),
+          }),
+          card: z.object({ last_digits: z.string().max(20).nullish() }).nullish(),
+        }),
+      )
+      .length(1),
+  }),
+});
+
+/** Corpo do `402`: a doc manda olhar `errors`; a order vem em `data` ou na raiz. */
+const failedOrderBodySchema = z.object({ data: z.unknown().optional() });
+
 function toProviderPayment(o: z.infer<typeof orderSchema>): ProviderPayment {
   const currency = o.currency_id ?? o.currency ?? (o.country_code === 'BRA' ? 'BRL' : null);
   return {
@@ -204,19 +285,31 @@ const errorBodySchema = z.object({
 const MAX_ERROR_MESSAGE = 120;
 
 /**
- * Código e mensagem do erro, prontos para o log: código só se for um identificador; mensagem numa
- * linha, truncada, sem e-mail nem os textos de `redact` (e-mail e nome do pagador).
+ * Código e mensagem do erro, prontos para o log. O código só passa se for um identificador e não
+ * contiver o access token nem um texto de `redact`. A mensagem fica numa linha, truncada, sem
+ * e-mail, sem o access token e sem os textos de `redact` (dados do pagador e token do cartão).
  */
-function errorDetail(body: unknown, redact: string[]): { code: string | null; message: string } {
+function errorDetail(
+  body: unknown,
+  redact: string[],
+  accessToken: string,
+): { code: string | null; message: string } {
   const parsed = errorBodySchema.safeParse(body);
   if (!parsed.success) return { code: null, message: '' };
   const first = parsed.data.errors?.[0];
   const rawCode = first?.code ?? parsed.data.code ?? parsed.data.error;
+  const hidden = [accessToken, ...redact].filter((text) => text.length >= 2);
   const code =
-    typeof rawCode === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(rawCode) ? rawCode : null;
+    typeof rawCode === 'string' &&
+    /^[A-Za-z0-9_.-]{1,64}$/.test(rawCode) &&
+    !hidden.some((text) => rawCode.includes(text))
+      ? rawCode
+      : null;
   const rawMessage = first?.message ?? parsed.data.message;
   if (typeof rawMessage !== 'string') return { code, message: '' };
-  let message = rawMessage.replace(/[^\s@]+@[^\s@]+/g, '[e-mail]');
+  let message = rawMessage;
+  if (accessToken.length >= 2) message = message.split(accessToken).join('[credencial]');
+  message = message.replace(/[^\s@]+@[^\s@]+/g, '[e-mail]');
   for (const text of redact) {
     if (text.length >= 2) message = message.split(text).join('[pagador]');
   }
@@ -234,6 +327,21 @@ function isNotCancellableStatus(status: number): boolean {
   return status >= 400 && status < 500 && ![401, 403, 404, 408, 429].includes(status);
 }
 
+/**
+ * Status da criação que provam que a order não existe: corpo inválido, credencial recusada e limite
+ * de requisições. `402` fica de fora (é recusa com order), e qualquer outro também: na dúvida, a
+ * falha é incerta.
+ */
+const NO_ORDER_STATUS = [400, 401, 403, 429];
+
+/** Folga para trás na busca por referência, contra a diferença entre os relógios. */
+const SEARCH_MARGIN_MS = 5 * 60_000;
+
+/** Resposta do `GET /v1/orders` (busca). O status vem depois, da consulta pelo id. */
+const orderSearchSchema = z.object({
+  data: z.array(orderSchema.pick({ id: true, external_reference: true })).max(100),
+});
+
 interface RequestOptions {
   method: 'GET' | 'POST';
   path: string;
@@ -243,12 +351,15 @@ interface RequestOptions {
   body?: unknown;
   /** Textos do pagador que nunca podem ir para o log. */
   redact?: string[];
+  /** Status de erro cujo corpo é lido como resposta (o `402` da recusa do cartão). */
+  acceptStatus?: number[];
 }
 
 /**
  * Cliente do Mercado Pago (API de Orders) com `fetch` nativo, sem SDK. Respostas validadas com
  * Zod; o que não passar no schema é falha do provedor. Timeout explícito em cada chamada e sem
- * retry: a criação repetida pelo cliente usa a mesma chave de idempotência.
+ * retry: a criação repetida do Pix usa a mesma chave de idempotência, e cada tentativa no cartão
+ * tem a própria (spec-045, decisão 22).
  */
 export class MercadoPagoClient implements PixProvider {
   private readonly logger = new Logger(MercadoPagoClient.name);
@@ -293,6 +404,64 @@ export class MercadoPagoClient implements PixProvider {
     return { ...toProviderPayment(parsed.data), qrCode: qr_code, qrCodeBase64: qr_code_base64 };
   }
 
+  async createCardPayment(input: CreateCardInput): Promise<CreatedCardPayment> {
+    const amount = toAmount(input.amountCents);
+    const body = {
+      type: 'online',
+      processing_mode: 'automatic',
+      external_reference: input.reference,
+      description: `Pedido ${this.brandName} #${input.orderNumber}`,
+      total_amount: amount,
+      payer: {
+        email: input.payerEmail,
+        identification: { type: input.identification.type, number: input.identification.number },
+      },
+      transactions: {
+        payments: [
+          {
+            amount,
+            payment_method: {
+              id: input.paymentMethodId,
+              type: 'credit_card',
+              token: input.token,
+              installments: input.installments,
+            },
+          },
+        ],
+      },
+    };
+    const headers: Record<string, string> = { 'X-Idempotency-Key': input.idempotencyKey };
+    if (input.deviceId) headers['X-meli-session-id'] = input.deviceId;
+    const { json, status } = await this.requestWithStatus({
+      method: 'POST',
+      path: '/v1/orders',
+      route: '/v1/orders',
+      headers,
+      body,
+      redact: [input.payerEmail, input.token, input.identification.number],
+      acceptStatus: [402],
+    }).catch((err: unknown) => {
+      if (err instanceof MercadoPagoHttpError && NO_ORDER_STATUS.includes(err.httpStatus)) {
+        throw new PixProviderError(err.message, { noOrder: true });
+      }
+      throw err;
+    });
+    const candidates = [json];
+    if (status === 402) {
+      const failed = failedOrderBodySchema.safeParse(json);
+      if (failed.success && failed.data.data !== undefined) candidates.unshift(failed.data.data);
+    }
+    for (const candidate of candidates) {
+      const parsed = createdCardOrderSchema.safeParse(candidate);
+      if (parsed.success) return toCreatedCard(parsed.data);
+    }
+    throw new PixProviderError(
+      status === 402
+        ? 'Resposta 402 sem order reconhecível ao criar o cartão.'
+        : 'Resposta inesperada ao criar o cartão.',
+    );
+  }
+
   async getPayment(id: string): Promise<ProviderPayment> {
     if (!isOrderId(id)) throw new PixProviderError('Id de order inválido.');
     const json = await this.request({
@@ -301,6 +470,29 @@ export class MercadoPagoClient implements PixProvider {
       route: '/v1/orders/{id}',
     });
     return this.parseOrder(json, id, 'Resposta inesperada ao consultar o Pix.');
+  }
+
+  async findOrderId(reference: string, since: Date): Promise<string | null> {
+    const query = new URLSearchParams({
+      begin_date: new Date(since.getTime() - SEARCH_MARGIN_MS).toISOString(),
+      end_date: new Date().toISOString(),
+      external_reference: reference,
+    });
+    const json = await this.request({
+      method: 'GET',
+      path: `/v1/orders?${query.toString()}`,
+      route: '/v1/orders',
+    });
+    const parsed = orderSearchSchema.safeParse(json);
+    if (!parsed.success) throw new PixProviderError('Resposta inesperada ao buscar a order.');
+    const { data } = parsed.data;
+    if (data.length === 0) return null;
+    // Uma referência, uma order. Order de outra referência quer dizer que o filtro não valeu, e
+    // duas com a mesma não deviam existir: nos dois casos a busca não prova nada.
+    if (data.length > 1 || data[0].external_reference !== reference) {
+      throw new PixProviderError('A busca da order devolveu um resultado ambíguo.');
+    }
+    return data[0].id;
   }
 
   async cancelPayment(id: string): Promise<ProviderPayment> {
@@ -331,6 +523,12 @@ export class MercadoPagoClient implements PixProvider {
   }
 
   private async request(options: RequestOptions): Promise<unknown> {
+    return (await this.requestWithStatus(options)).json;
+  }
+
+  private async requestWithStatus(
+    options: RequestOptions,
+  ): Promise<{ json: unknown; status: number }> {
     const { method, path, route, body } = options;
     const headers: Record<string, string> = {
       ...options.headers,
@@ -350,22 +548,39 @@ export class MercadoPagoClient implements PixProvider {
         err instanceof Error && err.name === 'TimeoutError' ? 'tempo esgotado' : 'rede';
       throw new PixProviderError(`Mercado Pago indisponível (${reason}).`);
     }
-    if (!res.ok) {
+    const accepted = options.acceptStatus?.includes(res.status) ?? false;
+    if (!res.ok && !accepted) {
       // Diagnóstico (achado 2 da spec-017): método, rota sem id, status, código e mensagem do
       // Mercado Pago. Nunca o token, o corpo inteiro nem dados do pagador.
       const errorBody: unknown = await res.json().catch(() => null);
-      const { code, message } = errorDetail(errorBody, options.redact ?? []);
+      const { code, message } = errorDetail(errorBody, options.redact ?? [], this.accessToken);
       this.logger.warn(
         `Mercado Pago ${method} ${route} respondeu ${res.status}${code ? ` (${code})` : ''}${message ? `: ${message}` : ''}`,
       );
       throw new MercadoPagoHttpError(res.status, code);
     }
     try {
-      return await res.json();
+      return { json: await res.json(), status: res.status };
     } catch {
       throw new PixProviderError('Resposta do Mercado Pago não é JSON.');
     }
   }
+}
+
+function toCreatedCard(o: z.infer<typeof createdCardOrderSchema>): CreatedCardPayment {
+  const transaction = o.transactions.payments[0];
+  const lastDigits = transaction.card?.last_digits ?? null;
+  const url = transaction.payment_method.transaction_security?.url ?? null;
+  const challenge =
+    o.status === 'action_required' && o.status_detail === 'pending_challenge' && url
+      ? cardChargeSchema.shape.challengeUrl.safeParse(url)
+      : null;
+  return {
+    ...toProviderPayment(o),
+    cardBrand: transaction.payment_method.id,
+    cardLastFour: lastDigits && /^\d{4}$/.test(lastDigits) ? lastDigits : null,
+    challengeUrl: challenge?.success ? challenge.data : null,
+  };
 }
 
 /** Centavos inteiros para o texto que a API de Orders espera (`25980` → `"259.80"`). */

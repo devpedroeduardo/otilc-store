@@ -4,6 +4,7 @@ import { pixErrorMessages, pixErrorStatus, type PixErrorCode } from '@otilc/shar
 const errorNames: Record<PixErrorCode, string> = {
   PIX_UNAVAILABLE: 'Service Unavailable',
   ORDER_NOT_PAYABLE: 'Conflict',
+  PAYMENT_IN_PROGRESS: 'Conflict',
 };
 
 /** Erro do Pix no formato de `pixErrorResponseSchema` (docs/api/pagamentos.md). */

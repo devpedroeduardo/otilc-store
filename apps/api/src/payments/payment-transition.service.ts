@@ -1,9 +1,19 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, like, ne, sql } from 'drizzle-orm';
 import { DB, type Database } from '../db/client';
 import { EmailOutboxService } from '../email/email-outbox.service';
 import { orders, paymentAlert, paymentAlerts, paymentNotifications, payments } from '../db/schema';
 import { applyStockEffect, stockEffects } from '../orders/order-stock';
+import {
+  ORDERLESS_HOLD_SECONDS,
+  ORDERLESS_PATTERN,
+  cardReference,
+  isOrderlessMarker,
+  orderlessMarker,
+  paymentIdFromMarker,
+  paymentIdFromReference,
+} from './card-attempt';
+import { isKnownDeclineDetail, toDeclineCode } from './card-decline';
 import {
   PIX_PROVIDER,
   PixProviderError,
@@ -16,6 +26,8 @@ import {
 export type SyncOutcome =
   | 'duplicate'
   | 'unknown_payment'
+  | 'order_not_found'
+  | 'attempt_released'
   | 'unknown_status'
   | 'pending_unclassified'
   | 'updated'
@@ -38,11 +50,18 @@ const alertFor: Partial<Record<SyncOutcome, PaymentAlert>> = {
   duplicate_payment: 'DUPLICATE_PAYMENT',
 };
 
+/**
+ * Espera até a conciliação buscar de novo a order de uma tentativa liberada, ou conferir um cartão
+ * em análise que não pôde voltar a PENDING. As esperas seguintes usam o backoff da conciliação.
+ */
+const WATCH_DELAY = sql`now() + interval '5 minutes'`;
+
 const sell = stockEffects['PENDING_PAYMENT>PAID']!;
 
 /**
- * A única transição de status por pagamento, usada pelo webhook, pela verificação sob demanda,
- * pela conciliação periódica e pelo cancelamento do Pix de pedido expirado.
+ * A única transição de status por pagamento, usada pelo webhook, pela resposta da criação no cartão
+ * (spec-045), pela verificação sob demanda, pela conciliação periódica e pelo cancelamento da
+ * cobrança de pedido expirado.
  *
  * O status vem sempre da consulta ao Mercado Pago, feita fora da transação; o corpo do webhook
  * nunca é usado. Dentro da transação, trava o pedido, depois a cobrança, depois as variações
@@ -64,13 +83,203 @@ export class PaymentTransitionService {
    * Sincroniza a cobrança `providerPaymentId` com o Mercado Pago. Com `requestId` (webhook), o
    * registro da notificação entra na mesma transação: se algo falhar, nada fica gravado e o
    * reenvio é processado normalmente; se o `requestId` já existir, nada é reprocessado.
+   *
+   * Cobrança no cartão ainda sem id de order (spec-045): o marcador leva à busca pela referência, e
+   * a notificação de uma order que a loja não conhece pode ser justamente a dela.
    */
   async sync(providerPaymentId: string, requestId?: string): Promise<SyncOutcome> {
+    if (isOrderlessMarker(providerPaymentId)) {
+      return this.recover(paymentIdFromMarker(providerPaymentId));
+    }
     const local = await this.findLocal(providerPaymentId);
-    if (!local) return 'unknown_payment';
+    if (!local) {
+      const outcome = await this.recoverUnknown(providerPaymentId, requestId);
+      if (outcome === 'unknown_payment') this.logUnknown(providerPaymentId);
+      return outcome;
+    }
     if (!this.provider) throw new PixProviderError('Pix desligado.');
     const remote = await this.provider.getPayment(providerPaymentId);
     return this.apply(local, remote, requestId);
+  }
+
+  /**
+   * Dá à cobrança no cartão o id da order que o Mercado Pago criou para ela, com o pedido travado.
+   * A resposta do `POST /card`, o webhook, o `GET /payment` e a conciliação podem chegar juntos: a
+   * troca só vale enquanto o marcador está lá, e quem perde segue com o id que já foi gravado.
+   * `card` são a bandeira e os dígitos da resposta da criação. `false` se a cobrança é de outra
+   * order.
+   *
+   * Uma tentativa já liberada (CANCELLED) cuja order aparece em análise volta a PENDING, e bloqueia
+   * o pedido de novo. Se outra cobrança já está PENDING, o índice único não deixa: ela segue
+   * CANCELLED, e a conciliação a acompanha até o Mercado Pago decidir.
+   */
+  async adoptOrder(
+    paymentId: string,
+    remote: ProviderPayment,
+    card?: { cardBrand: string; cardLastFour: string | null },
+  ): Promise<boolean> {
+    if (remote.externalReference !== cardReference(paymentId)) {
+      this.logger.error(`A order ${remote.id} não é da cobrança ${paymentId}; nada gravado.`);
+      return false;
+    }
+    return this.db.transaction(async (tx) => {
+      const charge = await tx.query.payments.findFirst({
+        where: eq(payments.id, paymentId),
+        columns: { orderId: true },
+      });
+      if (!charge) return false;
+      await tx
+        .select({ id: orders.id })
+        .from(orders)
+        .where(eq(orders.id, charge.orderId))
+        .for('update');
+      const [current] = await tx
+        .select({ status: payments.status })
+        .from(payments)
+        .where(eq(payments.id, paymentId))
+        .for('update');
+
+      const late =
+        current.status === 'CANCELLED' &&
+        toChargeStatus(remote.status, remote.statusDetail) === 'PENDING';
+      const other = late
+        ? await tx.query.payments.findFirst({
+            where: and(
+              eq(payments.orderId, charge.orderId),
+              eq(payments.status, 'PENDING'),
+              ne(payments.id, paymentId),
+            ),
+            columns: { id: true },
+          })
+        : undefined;
+      const [adopted] = await tx
+        .update(payments)
+        .set({
+          providerPaymentId: remote.id,
+          ...(late && !other ? { status: 'PENDING' as const } : {}),
+          ...(late && other ? { nextCheckAt: WATCH_DELAY } : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(payments.id, paymentId),
+            eq(payments.providerPaymentId, orderlessMarker(paymentId)),
+          ),
+        )
+        .returning({ id: payments.id });
+      if (card) {
+        await tx
+          .update(payments)
+          .set({
+            cardBrand: card.cardBrand,
+            ...(card.cardLastFour ? { cardLastFour: card.cardLastFour } : {}),
+          })
+          .where(and(eq(payments.id, paymentId), eq(payments.providerPaymentId, remote.id)));
+      }
+      if (adopted) return true;
+      const row = await tx.query.payments.findFirst({
+        where: eq(payments.id, paymentId),
+        columns: { providerPaymentId: true },
+      });
+      if (row?.providerPaymentId === remote.id) return true;
+      this.logger.error(
+        `A cobrança ${paymentId} já é da order ${row?.providerPaymentId}; a ${remote.id} não foi gravada.`,
+      );
+      return false;
+    });
+  }
+
+  /**
+   * Busca no Mercado Pago a order de uma cobrança sem id e aplica o estado dela. Sem order, a
+   * cobrança PENDING é liberada depois de `ORDERLESS_HOLD_SECONDS`; antes disso, segue bloqueando o
+   * pedido. Falha ou resposta ambígua da busca não libera nada: lança, e quem chama decide.
+   */
+  private async recover(paymentId: string): Promise<SyncOutcome> {
+    const local = await this.db.query.payments.findFirst({
+      where: eq(payments.id, paymentId),
+      columns: { id: true, orderId: true, providerPaymentId: true, createdAt: true },
+    });
+    if (!local) return 'unknown_payment';
+    // Recuperada por outro caminho entre a leitura de quem chamou e esta.
+    if (!isOrderlessMarker(local.providerPaymentId)) return this.sync(local.providerPaymentId);
+    if (!this.provider) throw new PixProviderError('Pix desligado.');
+
+    const id = await this.provider.findOrderId(cardReference(local.id), local.createdAt);
+    if (!id) return (await this.release(local)) ? 'attempt_released' : 'order_not_found';
+    return this.adoptAndApply(local, await this.provider.getPayment(id));
+  }
+
+  /**
+   * Notificação de uma order que a loja não conhece. Só consulta o Mercado Pago se há cobrança no
+   * cartão sem id; se a order não é de nenhuma delas, segue desconhecida, como antes.
+   */
+  private async recoverUnknown(orderId: string, requestId?: string): Promise<SyncOutcome> {
+    if (!this.provider) return 'unknown_payment';
+    const orderless = await this.db.query.payments.findFirst({
+      where: and(
+        inArray(payments.status, ['PENDING', 'CANCELLED']),
+        // Corta o histórico pelo índice (status, created_at); o webhook não é reenviado por tanto.
+        gt(payments.createdAt, sql`now() - interval '30 days'`),
+        like(payments.providerPaymentId, ORDERLESS_PATTERN),
+      ),
+      columns: { id: true },
+    });
+    if (!orderless) return 'unknown_payment';
+
+    const remote = await this.provider.getPayment(orderId).catch((err: unknown) => {
+      if (err instanceof PixProviderError && err.notFound) return null;
+      throw err;
+    });
+    const paymentId = paymentIdFromReference(remote?.externalReference ?? null);
+    if (!remote || !paymentId) return 'unknown_payment';
+    const local = await this.db.query.payments.findFirst({
+      where: eq(payments.id, paymentId),
+      columns: { id: true, orderId: true },
+    });
+    if (!local) return 'unknown_payment';
+    return this.adoptAndApply(local, remote, requestId);
+  }
+
+  private async adoptAndApply(
+    local: { id: string; orderId: string },
+    remote: ProviderPayment,
+    requestId?: string,
+  ): Promise<SyncOutcome> {
+    if (!(await this.adoptOrder(local.id, remote))) {
+      throw new PixProviderError(`A order ${remote.id} não é da cobrança ${local.id}.`);
+    }
+    this.logger.log(`Cartão do pedido ${local.orderId}: order ${remote.id} recuperada.`);
+    return this.apply(local, remote, requestId);
+  }
+
+  /**
+   * Libera o pedido de uma tentativa que o Mercado Pago diz não conhecer: CANCELLED, sem id. A
+   * conciliação ainda busca a order por `RELEASED_WATCH_HOURS`, e uma que apareça depois paga o
+   * pedido ou gera alerta. `false` se ela ainda está no prazo ou já não espera order.
+   */
+  private async release(local: { id: string; orderId: string }): Promise<boolean> {
+    const [released] = await this.db
+      .update(payments)
+      .set({
+        status: 'CANCELLED',
+        checkFailures: 0,
+        nextCheckAt: WATCH_DELAY,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(payments.id, local.id),
+          eq(payments.status, 'PENDING'),
+          eq(payments.providerPaymentId, orderlessMarker(local.id)),
+          sql`${payments.createdAt} <= now() - make_interval(secs => ${ORDERLESS_HOLD_SECONDS})`,
+        ),
+      )
+      .returning({ id: payments.id });
+    if (!released) return false;
+    this.logger.warn(
+      `Cartão do pedido ${local.orderId}: o Mercado Pago não tem order da cobrança ${local.id}; pedido liberado.`,
+    );
+    return true;
   }
 
   /**
@@ -79,21 +288,26 @@ export class PaymentTransitionService {
    */
   async syncFrom(remote: ProviderPayment): Promise<SyncOutcome> {
     const local = await this.findLocal(remote.id);
-    if (!local) return 'unknown_payment';
+    if (!local) {
+      this.logUnknown(remote.id);
+      return 'unknown_payment';
+    }
     return this.apply(local, remote);
   }
 
-  private async findLocal(providerPaymentId: string) {
-    const local = await this.db.query.payments.findFirst({
+  private findLocal(providerPaymentId: string) {
+    return this.db.query.payments.findFirst({
       where: eq(payments.providerPaymentId, providerPaymentId),
       columns: { id: true, orderId: true },
     });
-    if (!local) {
-      // Pagamento que não é da loja, ou notificação que chegou antes de a cobrança ser gravada.
-      // Nada é registrado: o reenvio do mesmo `x-request-id` ainda pode ser processado.
-      this.logger.warn(`Notificação de pagamento desconhecido ${providerPaymentId}; ignorada.`);
-    }
-    return local;
+  }
+
+  /**
+   * Pagamento que não é da loja, ou notificação que chegou antes de a cobrança ser gravada. Nada é
+   * registrado: o reenvio do mesmo `x-request-id` ainda pode ser processado.
+   */
+  private logUnknown(providerPaymentId: string): void {
+    this.logger.warn(`Notificação de pagamento desconhecido ${providerPaymentId}; ignorada.`);
   }
 
   private async apply(
@@ -123,6 +337,7 @@ export class PaymentTransitionService {
         .select({
           id: payments.id,
           status: payments.status,
+          method: payments.method,
           checkFailures: payments.checkFailures,
           nextCheckAt: payments.nextCheckAt,
         })
@@ -139,7 +354,10 @@ export class PaymentTransitionService {
       // O Mercado Pago respondeu: o pagamento existe e o backoff da conciliação recomeça do zero,
       // inclusive no teto (spec-020). Apagar `next_check_at` também invalida uma reivindicação em
       // andamento, cuja falha deixa de contar. O alerta RECONCILIATION_STOPPED fica como histórico.
-      if (!unclassified && (payment.checkFailures > 0 || payment.nextCheckAt)) {
+      // Cobrança no cartão CANCELLED com a order ainda em análise (`adoptOrder`): segue acompanhada.
+      const watched =
+        payment.method === 'credit_card' && payment.status === 'CANCELLED' && status === 'PENDING';
+      if (!unclassified && !watched && (payment.checkFailures > 0 || payment.nextCheckAt)) {
         await tx
           .update(payments)
           .set({ checkFailures: 0, nextCheckAt: null })
@@ -184,7 +402,12 @@ export class PaymentTransitionService {
         return unclassified ? 'pending_unclassified' : 'unknown_status';
       }
 
-      if (status === 'REJECTED' && remote.statusDetail !== 'failed') {
+      const card = payment.method === 'credit_card';
+      if (
+        status === 'REJECTED' &&
+        remote.statusDetail !== 'failed' &&
+        !(card && isKnownDeclineDetail(remote.statusDetail))
+      ) {
         // O alerta não guarda motivo: é neste log que aprendemos um detalhe novo do Mercado Pago.
         this.logger.warn(
           `Status "${remote.status}/${remote.statusDetail ?? ''}" com detalhe desconhecido no pagamento ${providerPaymentId}; classificado como REJECTED.`,
@@ -196,10 +419,18 @@ export class PaymentTransitionService {
         // tentativa nova do mesmo pedido), e APPROVED ou REFUNDED não regridem com uma resposta
         // atrasada (ex.: `canceled` do cancelamento); APPROVED só vira REFUNDED pelo estorno, acima.
         if (payment.status !== 'PENDING' || status === 'PENDING') return 'updated';
+        // Cartão recusado guarda só o código curto do motivo (spec-045); o detalhe cru fica no log.
+        const declineCode =
+          card && status === 'REJECTED' ? toDeclineCode(remote.statusDetail) : null;
         await tx
           .update(payments)
-          .set({ status, updatedAt: new Date() })
+          .set({ status, declineCode, updatedAt: new Date() })
           .where(eq(payments.id, payment.id));
+        if (declineCode) {
+          this.logger.log(
+            `Cartão ${providerPaymentId} do pedido ${order.id} recusado: "${remote.statusDetail ?? ''}" (${declineCode}).`,
+          );
+        }
         if (status === 'REFUNDED') {
           // Aprovado e estornado entre duas consultas: a loja nunca viu o pagamento, o pedido e o
           // estoque não mudam, e o dinheiro que entrou e saiu vira PAYMENT_REVERSED (spec-032).
@@ -222,11 +453,16 @@ export class PaymentTransitionService {
       const approvedAt = this.approvedAt(remote);
       // `processed/partially_refunded` exige o valor pago exato, como `accredited` (spec-030). Na
       // prova de produção de 2026-11-08, o estorno parcial deixou `total_paid_amount` no total, e o
-      // devolvido só apareceu em `transactions.refunds[]`, que a loja não lê.
+      // devolvido só apareceu em `transactions.refunds[]`, que a loja não lê. No cartão (spec-045,
+      // decisão 20) o valor pago pode passar do total, porque os juros do parcelamento são do
+      // cliente, mas nunca ficar abaixo dele.
       const paidMatches =
-        remote.paidAmountCents === null || remote.paidAmountCents === order.totalCents;
+        remote.paidAmountCents === null ||
+        (card
+          ? remote.paidAmountCents >= order.totalCents
+          : remote.paidAmountCents === order.totalCents);
       const matches =
-        remote.externalReference === order.id &&
+        remote.externalReference === (card ? cardReference(payment.id) : order.id) &&
         remote.amountCents === order.totalCents &&
         paidMatches &&
         remote.currency === 'BRL';

@@ -1,4 +1,4 @@
-import { BRAND_SLUGS, resolveBrand, type Brand } from '@otilc/shared';
+import { BRAND_SLUGS, CARD_INSTALLMENTS_LIMIT, resolveBrand, type Brand } from '@otilc/shared';
 import { z } from 'zod';
 import { DATABASE_SSL_WITH_CA, databaseSslDisableProblem, databaseSslSchema } from '../db/client';
 
@@ -72,6 +72,11 @@ const envSchema = z
     // webhook é configurada no painel do Mercado Pago, não aqui (API de Orders, spec-021).
     MP_ACCESS_TOKEN: z.preprocess(blankAsMissing, z.string().min(8).max(500).optional()),
     MP_WEBHOOK_SECRET: z.preprocess(blankAsMissing, z.string().min(8).max(500).optional()),
+    // Máximo de parcelas no cartão (spec-045); os juros do parcelamento são do cliente.
+    MP_MAX_INSTALLMENTS: z.preprocess(
+      blankAsMissing,
+      z.coerce.number().int().min(1).max(CARD_INSTALLMENTS_LIMIT).default(CARD_INSTALLMENTS_LIMIT),
+    ),
     // E-mail de confirmação (spec-036). `log` não chama rede: dev, teste e a produção até o
     // domínio ser verificado no Resend. A chave real só no painel do Render.
     EMAIL_PROVIDER: z.preprocess(blankAsMissing, z.enum(['resend', 'log']).default('log')),
