@@ -1,14 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, notLike, sql } from 'drizzle-orm';
 import {
   CARD_MAX_ATTEMPTS,
   type CardChargeDto,
   type CardPaymentRequest,
+  type OrderStatus,
   type PaymentOptionsDto,
 } from '@otilc/shared';
 import { ENV, pixConfig, type Env } from '../config/env';
 import { DB, type Database } from '../db/client';
-import { orders, payments } from '../db/schema';
+import { orders, paymentAlerts, payments } from '../db/schema';
+import {
+  ORDERLESS_PATTERN,
+  cardIdempotencyKey,
+  cardReference,
+  orderlessMarker,
+} from './card-attempt';
 import { toCardDto } from './card-charge-dto';
 import { cardError } from './card-errors';
 import {
@@ -16,18 +24,26 @@ import {
   PIX_CREATE_CONCURRENCY,
   chargeCreateLockKey,
 } from './charge-creation-gate';
-import { PIX_PROVIDER, type CreatedCardPayment, type PixProvider } from './mercadopago.client';
+import {
+  PIX_PROVIDER,
+  PixProviderError,
+  type CreatedCardPayment,
+  type PixProvider,
+} from './mercadopago.client';
 import { PaymentReconciliationService } from './payment-reconciliation.service';
 import { PaymentTransitionService } from './payment-transition.service';
 
 type PaymentRow = typeof payments.$inferSelect;
 
-/** Resultado da gravação feita sob a trava do pedido. */
-interface Recorded {
+/** Cobrança gravada sob a trava, com os dados do pedido que a chamada ao Mercado Pago usa. */
+interface OpenedAttempt {
   paymentId: string;
-  remote: CreatedCardPayment;
-  /** O pedido ainda podia ser pago quando a cobrança foi gravada. */
-  payable: boolean;
+  order: { number: number; totalCents: number; customerEmail: string };
+}
+
+interface CurrentCharge {
+  payment: PaymentRow;
+  order: { status: OrderStatus; expiresAt: Date };
 }
 
 function isPayable(order: { status: string; expiresAt: Date } | undefined): boolean {
@@ -117,35 +133,64 @@ export class CardService {
     );
   }
 
+  /**
+   * Grava a cobrança, chama o Mercado Pago e aplica a resposta, nesta ordem. A linha PENDING é
+   * commitada antes da chamada: se a resposta se perder ou a API cair no meio, ela bloqueia outra
+   * cobrança do pedido, e a busca pela referência recupera a order (spec-045, decisões 22 a 25).
+   */
   private async createNow(orderId: string, input: CardPaymentRequest): Promise<CardChargeDto> {
     const provider = this.provider;
     if (!provider) throw cardError('CARD_UNAVAILABLE');
 
-    const recorded = await this.db.transaction(async (tx): Promise<Recorded> => {
+    const { paymentId, order } = await this.openAttempt(orderId, input);
+    let remote: CreatedCardPayment | null = null;
+    try {
+      remote = await provider.createCardPayment({
+        reference: cardReference(paymentId),
+        orderNumber: order.number,
+        amountCents: order.totalCents,
+        payerEmail: order.customerEmail,
+        token: input.token,
+        paymentMethodId: input.paymentMethodId,
+        installments: input.installments,
+        identification: input.payer.identification,
+        deviceId: input.deviceId ?? null,
+        idempotencyKey: cardIdempotencyKey(paymentId),
+      });
+    } catch (err) {
+      // Só a mensagem do cliente, que nunca traz o corpo, o token nem o documento.
+      this.logger.warn(`Falha ao criar o cartão do pedido ${orderId}: ${(err as Error).message}`);
+      if (err instanceof PixProviderError && err.noOrder && (await this.closeRefused(paymentId))) {
+        throw cardError('CARD_UNAVAILABLE');
+      }
+      // Sem resposta confiável o cartão pode ter sido cobrado: a cobrança segue PENDING.
+    }
+
+    if (remote) await this.applyResponse(orderId, paymentId, remote);
+    return this.result(orderId, paymentId, remote?.challengeUrl ?? null);
+  }
+
+  /** Sob a trava do pedido, confere tudo e grava a cobrança PENDING, ainda sem id de order. */
+  private openAttempt(orderId: string, input: CardPaymentRequest): Promise<OpenedAttempt> {
+    return this.db.transaction(async (tx) => {
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${chargeCreateLockKey(orderId)}, 0))`,
       );
-      const order = await tx.query.orders.findFirst({
-        where: eq(orders.id, orderId),
-        columns: {
-          id: true,
-          number: true,
-          status: true,
-          totalCents: true,
-          expiresAt: true,
-          customerEmail: true,
-        },
-      });
-      if (!order) throw new NotFoundException('Pedido não encontrado.');
-      if (!isPayable(order)) throw cardError('ORDER_NOT_PAYABLE');
       const pending = await tx.query.payments.findFirst({
         where: and(eq(payments.orderId, orderId), eq(payments.status, 'PENDING')),
         columns: { method: true },
       });
       // Um cartão que entrou por outra instância e ainda não tem resultado.
       if (pending?.method === 'credit_card') throw cardError('PAYMENT_IN_PROGRESS');
-      const attempts = await this.cardAttempts(tx, orderId);
-      if (attempts >= CARD_MAX_ATTEMPTS) throw cardError('CARD_ATTEMPTS_EXCEEDED');
+      if ((await this.cardAttempts(tx, orderId)) >= CARD_MAX_ATTEMPTS) {
+        throw cardError('CARD_ATTEMPTS_EXCEEDED');
+      }
+      const before = await tx.query.orders.findFirst({
+        where: eq(orders.id, orderId),
+        columns: { status: true, expiresAt: true },
+      });
+      // Quem esperou a trava não cancela o Pix de um pedido que já não pode ser pago.
+      if (!isPayable(before)) throw cardError('ORDER_NOT_PAYABLE');
       if (pending) {
         // O QR do Pix deixa de ser pagável antes de o cartão ser cobrado: sem cobrança dupla. Só
         // quem vai criar a cobrança cancela, sob a trava, então nenhum Pix novo entra no meio. A
@@ -155,97 +200,152 @@ export class CardService {
         if (result !== 'cancelled' && result !== 'no_charge') throw cardError('CARD_UNAVAILABLE');
       }
 
-      let remote: CreatedCardPayment;
-      try {
-        remote = await provider.createCardPayment({
-          orderId,
-          orderNumber: order.number,
-          amountCents: order.totalCents,
-          payerEmail: order.customerEmail,
-          token: input.token,
-          paymentMethodId: input.paymentMethodId,
-          installments: input.installments,
-          identification: input.payer.identification,
-          deviceId: input.deviceId ?? null,
-          idempotencyKey: `otilc-card-${orderId}-${attempts + 1}`,
-        });
-      } catch (err) {
-        // Só a mensagem do cliente, que nunca traz o corpo, o token nem o documento.
-        this.logger.warn(`Falha ao criar o cartão do pedido ${orderId}: ${(err as Error).message}`);
-        throw cardError('CARD_UNAVAILABLE');
-      }
-
-      // Pedido travado (pedido → cobrança, a ordem do `PaymentTransitionService`), como no Pix. A
-      // cobrança entra mesmo que o pedido tenha deixado de ser pagável durante a chamada: o cartão
-      // pode ter sido cobrado, e a transição decide (PAID_AFTER_EXPIRY ou DUPLICATE_PAYMENT).
-      const [locked] = await tx
-        .select({ status: orders.status, expiresAt: orders.expiresAt })
+      // O pedido é lido aqui, travado, depois do cancelamento: o webhook, o `GET /payment` e a
+      // conciliação não usam a trava consultiva e podem ter acabado de pagá-lo pelo Pix. `no_charge`
+      // também acontece nesse caso, então só esta leitura libera a cobrança.
+      const [order] = await tx
+        .select({
+          number: orders.number,
+          status: orders.status,
+          totalCents: orders.totalCents,
+          expiresAt: orders.expiresAt,
+          customerEmail: orders.customerEmail,
+        })
         .from(orders)
         .where(eq(orders.id, orderId))
         .for('update');
+      if (!order) throw new NotFoundException('Pedido não encontrado.');
+      if (!isPayable(order)) throw cardError('ORDER_NOT_PAYABLE');
+
+      const paymentId = randomUUID();
       const [row] = await tx
         .insert(payments)
         .values({
+          id: paymentId,
           orderId,
           method: 'credit_card',
-          providerPaymentId: remote.id,
+          providerPaymentId: orderlessMarker(paymentId),
           status: 'PENDING',
           amountCents: order.totalCents,
           installments: input.installments,
-          cardBrand: remote.cardBrand,
-          cardLastFour: remote.cardLastFour ?? input.lastFourDigits ?? null,
+          cardBrand: input.paymentMethodId,
+          cardLastFour: input.lastFourDigits ?? null,
           expiresAt: order.expiresAt,
+          // A hora de agora, não a do início da transação, que pode ter esperado a trava e o
+          // cancelamento do Pix: é dela que conta o prazo da tentativa sem resposta.
+          createdAt: sql`clock_timestamp()`,
         })
         .onConflictDoNothing()
         .returning({ id: payments.id });
-      if (!row) {
-        this.logger.warn(
-          `Cartão do pedido ${orderId} não gravado: order ${remote.id} já tem cobrança.`,
-        );
-        throw cardError('CARD_UNAVAILABLE');
-      }
-      return { paymentId: row.id, remote, payable: isPayable(locked) };
+      if (!row) throw cardError('PAYMENT_IN_PROGRESS');
+      return { paymentId, order };
     });
+  }
 
-    const { paymentId, remote } = recorded;
+  /**
+   * Encerra a tentativa que o Mercado Pago recusou sem criar order. A linha fica, CANCELLED e sem
+   * id: não conta no limite, a conciliação não a busca, e um webhook inesperado ainda a encontra.
+   * `false` se alguém já achou uma order para ela.
+   */
+  private async closeRefused(paymentId: string): Promise<boolean> {
+    const closed = await this.db
+      .update(payments)
+      .set({ status: 'CANCELLED', updatedAt: new Date() })
+      .where(
+        and(
+          eq(payments.id, paymentId),
+          eq(payments.status, 'PENDING'),
+          eq(payments.providerPaymentId, orderlessMarker(paymentId)),
+        ),
+      )
+      .returning({ id: payments.id });
+    return closed.length > 0;
+  }
+
+  /**
+   * Grava o id da order e aplica o resultado pela mesma transição do webhook, sem transação aberta.
+   * Se falhar, a cobrança segue PENDING, e o webhook ou a conciliação aplicam o resultado depois.
+   */
+  private async applyResponse(
+    orderId: string,
+    paymentId: string,
+    remote: CreatedCardPayment,
+  ): Promise<void> {
     this.logger.log(
       `Cartão do pedido ${orderId}: order ${remote.id} criada com "${remote.status}/${remote.statusDetail ?? ''}".`,
     );
-    // A mesma transição do webhook, já sem transação aberta. Se falhar, a cobrança fica PENDING e
-    // o webhook ou a conciliação aplicam o resultado depois.
     try {
-      await this.transition.syncFrom(remote);
+      if (await this.transition.adoptOrder(paymentId, remote, remote)) {
+        await this.transition.syncFrom(remote);
+      }
     } catch (err) {
       this.logger.warn(
         `Transição do cartão ${remote.id} do pedido ${orderId} falhou: ${(err as Error).message}`,
       );
     }
+  }
 
-    if (!recorded.payable) {
-      // Pedido vencido, pago ou cancelado durante a chamada: a cobrança que ficou em análise é
-      // cancelada no Mercado Pago (falha só vai para o log; a conciliação confere depois).
-      await this.reconciliation.cancelPendingCharge(orderId, 'credit_card');
-      throw cardError('ORDER_NOT_PAYABLE');
+  /**
+   * Resposta do `POST /card` pelo estado que ficou no banco. O pedido que esta cobrança pagou é
+   * sucesso, mesmo que o prazo tenha passado até a gravação: o Mercado Pago aprovou antes dele.
+   */
+  private async result(
+    orderId: string,
+    paymentId: string,
+    challengeUrl: string | null,
+  ): Promise<CardChargeDto> {
+    let current = await this.current(orderId, paymentId);
+    if (!isPayable(current.order) && !(await this.paidBy(current))) {
+      // Pedido vencido, pago por outro meio ou cancelado durante a chamada: a cobrança que ficou em
+      // análise é cancelada no Mercado Pago (falha só vai para o log; a conciliação confere depois).
+      const outcome = await this.reconciliation.cancelPendingCharge(orderId, 'credit_card');
+      // O cancelamento pode descobrir que o cartão foi aprovado dentro do prazo e pagar o pedido.
+      if (outcome === 'approved') current = await this.current(orderId, paymentId);
+      if (!(await this.paidBy(current))) throw cardError('ORDER_NOT_PAYABLE');
     }
+    return toCardDto(current.payment, current.order, challengeUrl);
+  }
 
+  private async current(orderId: string, paymentId: string): Promise<CurrentCharge> {
     const payment = await this.db.query.payments.findFirst({ where: eq(payments.id, paymentId) });
     const order = await this.db.query.orders.findFirst({
       where: eq(orders.id, orderId),
       columns: { status: true, expiresAt: true },
     });
     if (!payment || !order) throw new NotFoundException('Pedido não encontrado.');
-    return toCardDto(payment as PaymentRow, order, remote.challengeUrl);
+    return { payment, order };
+  }
+
+  /** O pedido está pago por esta cobrança: aprovada e sem alerta de dinheiro que não o pagou. */
+  private async paidBy({ payment, order }: CurrentCharge): Promise<boolean> {
+    if (payment.status !== 'APPROVED') return false;
+    if (order.status !== 'PAID' && order.status !== 'SHIPPED') return false;
+    const unpaid = await this.db.query.paymentAlerts.findFirst({
+      where: and(
+        eq(paymentAlerts.paymentId, payment.id),
+        inArray(paymentAlerts.alert, ['AMOUNT_MISMATCH', 'PAID_AFTER_EXPIRY', 'DUPLICATE_PAYMENT']),
+      ),
+      columns: { id: true },
+    });
+    return !unpaid;
   }
 
   private enabled(): boolean {
     return pixConfig(this.env) !== null && this.provider !== null;
   }
 
+  /** Tentativas que contam no limite: só as que tiveram order no Mercado Pago. */
   private async cardAttempts(db: Pick<Database, 'select'>, orderId: string): Promise<number> {
     const [{ attempts }] = await db
       .select({ attempts: count() })
       .from(payments)
-      .where(and(eq(payments.orderId, orderId), eq(payments.method, 'credit_card')));
+      .where(
+        and(
+          eq(payments.orderId, orderId),
+          eq(payments.method, 'credit_card'),
+          notLike(payments.providerPaymentId, ORDERLESS_PATTERN),
+        ),
+      );
     return attempts;
   }
 }

@@ -191,8 +191,9 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
 
       expect(mp.cardSpy).toHaveBeenCalledTimes(1);
       const [input] = mp.cardSpy.mock.calls[0];
+      const [charge] = await chargesOf(order.id);
       expect(input).toEqual({
-        orderId: order.id,
+        reference: `card-${charge.id}`,
         orderNumber: expect.any(Number),
         amountCents: order.totalCents,
         payerEmail: customer.email,
@@ -201,7 +202,7 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
         installments: 6,
         identification: { type: 'CPF', number: CPF },
         deviceId: 'armor.teste-device-ficticio',
-        idempotencyKey: `otilc-card-${order.id}-1`,
+        idempotencyKey: `otilc-card-${charge.id}`,
       });
       const [row] = await ctx.db
         .select({ totalCents: orders.totalCents, shippingCents: orders.shippingCents })
@@ -272,10 +273,9 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
       mp.card.next = { ...mpStatus.approved };
       const approved = await payCard(order.id).expect(201);
       expect(approved.body).toMatchObject({ status: 'APPROVED', orderStatus: 'PAID' });
-      expect(mp.cardSpy.mock.calls.map(([i]) => i.idempotencyKey)).toEqual([
-        `otilc-card-${order.id}-1`,
-        `otilc-card-${order.id}-2`,
-      ]);
+      expect(mp.cardSpy.mock.calls.map(([i]) => i.idempotencyKey)).toEqual(
+        (await chargesOf(order.id)).map((c) => `otilc-card-${c.id}`),
+      );
     });
 
     it('detalhe de recusa fora da tabela vira TRY_OTHER_CARD', async () => {
@@ -339,20 +339,25 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
       expect(mp.cardSpy).toHaveBeenCalledTimes(5);
     });
 
-    it('falha do Mercado Pago → 503 CARD_UNAVAILABLE, nada gravado, a tentativa não conta', async () => {
+    it('recusa sem order (400) → 503 CARD_UNAVAILABLE, a tentativa não conta e o pedido segue livre', async () => {
       const order = await placeOrder();
-      mp.cardSpy.mockRejectedValueOnce(new PixProviderError('Mercado Pago indisponível (rede).'));
+      mp.cardSpy.mockRejectedValueOnce(
+        new PixProviderError('Mercado Pago respondeu 400.', { noOrder: true }),
+      );
 
       const res = await payCard(order.id).expect(503);
 
       expect(res.body).toMatchObject({ code: 'CARD_UNAVAILABLE' });
-      expect(await chargesOf(order.id)).toEqual([]);
+      const [refused] = await chargesOf(order.id);
+      expect(refused).toMatchObject({ status: 'CANCELLED', nextCheckAt: null });
+      const options = await get(`/api/orders/${order.id}/payment-options`).expect(200);
+      expect(options.body.card).toMatchObject({ attemptsLeft: 5 });
+
       await payCard(order.id).expect(201);
-      // A mesma chave na repetição: se o Mercado Pago tinha criado a order, devolve a mesma.
-      expect(mp.cardSpy.mock.calls.map(([i]) => i.idempotencyKey)).toEqual([
-        `otilc-card-${order.id}-1`,
-        `otilc-card-${order.id}-1`,
-      ]);
+      // Token novo, corpo novo: cada tentativa tem a própria chave.
+      const keys = mp.cardSpy.mock.calls.map(([i]) => i.idempotencyKey);
+      expect(new Set(keys).size).toBe(2);
+      expect(await orderStatus(order.id)).toBe('PAID');
     });
   });
 
@@ -776,7 +781,9 @@ describe('Cartão de crédito com Mercado Pago (integração com Postgres, prove
       const r2 = await send(a.id);
       const r3 = await send(a.id); // 409 PAYMENT_IN_PROGRESS
       const b = await placeOrder();
-      mp.cardSpy.mockRejectedValueOnce(new PixProviderError('Mercado Pago respondeu 400.'));
+      mp.cardSpy.mockRejectedValueOnce(
+        new PixProviderError('Mercado Pago respondeu 400.', { noOrder: true }),
+      );
       const r4 = await send(b.id);
       mp.card.next = { ...mpStatus.approved };
       const r5 = await send(b.id);

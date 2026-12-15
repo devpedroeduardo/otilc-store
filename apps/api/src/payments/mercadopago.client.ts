@@ -50,7 +50,8 @@ export interface CreatePixInput {
 }
 
 export interface CreateCardInput {
-  orderId: string;
+  /** `external_reference` da order, única por cobrança (`cardReference`). */
+  reference: string;
   orderNumber: number;
   amountCents: number;
   /** E-mail do pedido, nunca o do navegador. */
@@ -89,6 +90,11 @@ export interface PixProvider {
   createCardPayment(input: CreateCardInput): Promise<CreatedCardPayment>;
   getPayment(id: string): Promise<ProviderPayment>;
   /**
+   * Id da order de cartão com esta `external_reference`, criada de `since` para cá; `null` só
+   * quando o Mercado Pago responde que não há nenhuma. Resposta ambígua é `PixProviderError`.
+   */
+  findOrderId(reference: string, since: Date): Promise<string | null>;
+  /**
    * Cancela a order do Pix ainda não pago e devolve como ela ficou no Mercado Pago. Se ela não
    * pode mais ser cancelada (já cancelada ou já paga), lança `PixProviderError` com
    * `notCancellable`: quem chama consulta a order para saber o estado real.
@@ -106,10 +112,22 @@ export class PixProviderError extends Error {
   override readonly name = 'PixProviderError';
   /** O cancelamento foi recusado porque a order não está mais cancelável (4xx do Mercado Pago). */
   readonly notCancellable: boolean;
+  /**
+   * O Mercado Pago recusou a criação antes de criar a order. Sem esta marca, a falha é incerta: a
+   * order pode existir, e o cartão pode ter sido cobrado.
+   */
+  readonly noOrder: boolean;
+  /** A order consultada não existe (404). */
+  readonly notFound: boolean;
 
-  constructor(message: string, options: { notCancellable?: boolean } = {}) {
+  constructor(
+    message: string,
+    options: { notCancellable?: boolean; noOrder?: boolean; notFound?: boolean } = {},
+  ) {
     super(message);
     this.notCancellable = options.notCancellable ?? false;
+    this.noOrder = options.noOrder ?? false;
+    this.notFound = options.notFound ?? false;
   }
 }
 
@@ -119,7 +137,9 @@ class MercadoPagoHttpError extends PixProviderError {
     readonly httpStatus: number,
     code: string | null,
   ) {
-    super(`Mercado Pago respondeu ${httpStatus}${code ? ` (${code})` : ''}.`);
+    super(`Mercado Pago respondeu ${httpStatus}${code ? ` (${code})` : ''}.`, {
+      notFound: httpStatus === 404,
+    });
   }
 }
 
@@ -307,6 +327,21 @@ function isNotCancellableStatus(status: number): boolean {
   return status >= 400 && status < 500 && ![401, 403, 404, 408, 429].includes(status);
 }
 
+/**
+ * Status da criação que provam que a order não existe: corpo inválido, credencial recusada e limite
+ * de requisições. `402` fica de fora (é recusa com order), e qualquer outro também: na dúvida, a
+ * falha é incerta.
+ */
+const NO_ORDER_STATUS = [400, 401, 403, 429];
+
+/** Folga para trás na busca por referência, contra a diferença entre os relógios. */
+const SEARCH_MARGIN_MS = 5 * 60_000;
+
+/** Resposta do `GET /v1/orders` (busca). O status vem depois, da consulta pelo id. */
+const orderSearchSchema = z.object({
+  data: z.array(orderSchema.pick({ id: true, external_reference: true })).max(100),
+});
+
 interface RequestOptions {
   method: 'GET' | 'POST';
   path: string;
@@ -323,7 +358,8 @@ interface RequestOptions {
 /**
  * Cliente do Mercado Pago (API de Orders) com `fetch` nativo, sem SDK. Respostas validadas com
  * Zod; o que não passar no schema é falha do provedor. Timeout explícito em cada chamada e sem
- * retry: a criação repetida pelo cliente usa a mesma chave de idempotência.
+ * retry: a criação repetida do Pix usa a mesma chave de idempotência, e cada tentativa no cartão
+ * tem a própria (spec-045, decisão 22).
  */
 export class MercadoPagoClient implements PixProvider {
   private readonly logger = new Logger(MercadoPagoClient.name);
@@ -373,7 +409,7 @@ export class MercadoPagoClient implements PixProvider {
     const body = {
       type: 'online',
       processing_mode: 'automatic',
-      external_reference: input.orderId,
+      external_reference: input.reference,
       description: `Pedido ${this.brandName} #${input.orderNumber}`,
       total_amount: amount,
       payer: {
@@ -404,6 +440,11 @@ export class MercadoPagoClient implements PixProvider {
       body,
       redact: [input.payerEmail, input.token, input.identification.number],
       acceptStatus: [402],
+    }).catch((err: unknown) => {
+      if (err instanceof MercadoPagoHttpError && NO_ORDER_STATUS.includes(err.httpStatus)) {
+        throw new PixProviderError(err.message, { noOrder: true });
+      }
+      throw err;
     });
     const candidates = [json];
     if (status === 402) {
@@ -429,6 +470,29 @@ export class MercadoPagoClient implements PixProvider {
       route: '/v1/orders/{id}',
     });
     return this.parseOrder(json, id, 'Resposta inesperada ao consultar o Pix.');
+  }
+
+  async findOrderId(reference: string, since: Date): Promise<string | null> {
+    const query = new URLSearchParams({
+      begin_date: new Date(since.getTime() - SEARCH_MARGIN_MS).toISOString(),
+      end_date: new Date().toISOString(),
+      external_reference: reference,
+    });
+    const json = await this.request({
+      method: 'GET',
+      path: `/v1/orders?${query.toString()}`,
+      route: '/v1/orders',
+    });
+    const parsed = orderSearchSchema.safeParse(json);
+    if (!parsed.success) throw new PixProviderError('Resposta inesperada ao buscar a order.');
+    const { data } = parsed.data;
+    if (data.length === 0) return null;
+    // Uma referência, uma order. Order de outra referência quer dizer que o filtro não valeu, e
+    // duas com a mesma não deviam existir: nos dois casos a busca não prova nada.
+    if (data.length > 1 || data[0].external_reference !== reference) {
+      throw new PixProviderError('A busca da order devolveu um resultado ambíguo.');
+    }
+    return data[0].id;
   }
 
   async cancelPayment(id: string): Promise<ProviderPayment> {

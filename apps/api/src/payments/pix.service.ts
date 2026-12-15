@@ -10,6 +10,7 @@ import {
   PIX_CREATE_CONCURRENCY,
   chargeCreateLockKey,
 } from './charge-creation-gate';
+import { isOrderlessMarker } from './card-attempt';
 import { toCardDto } from './card-charge-dto';
 import { PaymentTransitionService } from './payment-transition.service';
 import { pixError } from './pix-errors';
@@ -227,7 +228,8 @@ export class PixService {
    * pedido PENDING_PAYMENT, consulta o Mercado Pago no máximo uma vez a cada 20 s por pedido: a
    * reserva da vez é um UPDATE atômico de `last_checked_at`, e só quem recebeu a linha consulta.
    * Falha do provedor não vira erro. Cobrança com id antigo (numérico, de antes da API de Orders)
-   * não é consultada: só log.
+   * não é consultada: só log. No cartão ainda sem order, a consulta é a busca pela referência
+   * (spec-045): ela recupera a cobrança ou, passado o prazo, libera o pedido.
    */
   private async latestChecked(
     orderId: string,
@@ -250,13 +252,15 @@ export class PixService {
           ),
         )
         .returning({ id: payments.id });
-      if (reserved.length > 0 && !isOrderId(payment.providerPaymentId)) {
+      const { providerPaymentId } = payment;
+      const legacy = !isOrderId(providerPaymentId) && !isOrderlessMarker(providerPaymentId);
+      if (reserved.length > 0 && legacy) {
         this.logger.warn(
           `Verificação do pagamento ${payment.id} pulada: id do provedor não é de order.`,
         );
       } else if (reserved.length > 0) {
         try {
-          await this.transition.sync(payment.providerPaymentId);
+          await this.transition.sync(providerPaymentId);
         } catch (err) {
           this.logger.warn(
             `Verificação do pagamento do pedido ${orderId} falhou: ${(err as Error).message}`,

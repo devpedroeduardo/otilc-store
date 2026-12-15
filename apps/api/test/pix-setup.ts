@@ -108,6 +108,8 @@ export interface MercadoPagoMock {
   card: { next: CardOutcome };
   cardSpy: jest.SpyInstance<Promise<CreatedCardPayment>, [CreateCardInput]>;
   getSpy: jest.SpyInstance<Promise<ProviderPayment>, [string]>;
+  /** Busca da order pela referência, sobre o mesmo estado de `remote`. */
+  findSpy: jest.SpyInstance<Promise<string | null>, [string, Date]>;
   cancelSpy: jest.SpyInstance<Promise<ProviderPayment>, [string]>;
 }
 
@@ -123,7 +125,7 @@ export function mockMercadoPago(client: MercadoPagoClient): MercadoPagoMock {
   let next = 1_000_000;
   const find = (id: string) => {
     const payment = remote.get(id);
-    if (!payment) throw new PixProviderError('Mercado Pago respondeu 404.');
+    if (!payment) throw new PixProviderError('Mercado Pago respondeu 404.', { notFound: true });
     return payment;
   };
   const createSpy = jest.spyOn(client, 'createPixPayment').mockImplementation(async (input) => {
@@ -158,7 +160,7 @@ export function mockMercadoPago(client: MercadoPagoClient): MercadoPagoMock {
       id: newId,
       status: outcome.status,
       statusDetail: outcome.statusDetail,
-      externalReference: input.orderId,
+      externalReference: input.reference,
       amountCents: input.amountCents,
       paidAmountCents:
         outcome.paidAmountCents !== undefined
@@ -183,6 +185,10 @@ export function mockMercadoPago(client: MercadoPagoClient): MercadoPagoMock {
     await sleep(10);
     return { ...find(id) };
   });
+  const findSpy = jest.spyOn(client, 'findOrderId').mockImplementation(async (reference) => {
+    await sleep(10);
+    return [...remote.values()].find((p) => p.externalReference === reference)?.id ?? null;
+  });
   const cancelSpy = jest.spyOn(client, 'cancelPayment').mockImplementation(async (id) => {
     await sleep(10);
     const payment = find(id);
@@ -191,5 +197,5 @@ export function mockMercadoPago(client: MercadoPagoClient): MercadoPagoMock {
     remote.set(id, { ...payment, ...mpStatus.canceled, dateLastUpdated: new Date() });
     return { ...remote.get(id)! };
   });
-  return { remote, createSpy, card, cardSpy, getSpy, cancelSpy };
+  return { remote, createSpy, card, cardSpy, getSpy, findSpy, cancelSpy };
 }
