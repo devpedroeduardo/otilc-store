@@ -15,7 +15,8 @@
   --t-move: 280ms;
   --t-open: 950ms;
   --t-blink: 70ms;
-  /* Troca de telas (spec-037). */
+  --vt-share: 380ms;
+  /* Troca de abas do painel (spec-037). */
   --vt-exit: 160ms;
   --vt-enter: 260ms;
   --vt-move: 460ms;
@@ -2350,36 +2351,44 @@ a.name:hover {
 
 /* Página da loja: a antiga sobe e some rápido, a nova chega subindo. */
 ::view-transition-old(.page-out) {
-  animation: var(--vt-exit) ease-in both vt-sink;
+  animation: var(--t-press) var(--ease) both vt-sink;
 }
 ::view-transition-new(.page-in) {
   animation:
-    var(--vt-enter) ease-out var(--vt-exit) both vt-fade,
-    var(--vt-move) var(--ease) both vt-rise;
+    var(--t-state) var(--ease) 60ms both vt-fade,
+    var(--t-move) var(--ease) both vt-rise;
 }
 
 /* Foto do card que vira a foto grande do produto (e volta). */
 ::view-transition-group(.morph) {
-  animation-duration: var(--vt-move);
+  animation-duration: var(--vt-share);
   animation-timing-function: var(--ease);
   z-index: 50;
 }
 
+/* Fotos que não têm par na outra tela saem e chegam junto com a página, sem fantasma. */
+::view-transition-old(.morph):only-child {
+  animation: var(--t-press) var(--ease) both vt-sink;
+}
+::view-transition-new(.morph):only-child {
+  animation: var(--t-state) var(--ease) 60ms both vt-fade;
+}
+
 /* Cards da grade ao filtrar ou ordenar. */
 ::view-transition-new(.card-in) {
-  animation: var(--vt-enter) var(--ease) var(--vt-exit) both vt-card-in;
+  animation: var(--t-state) var(--ease) var(--t-press) both vt-card-in;
 }
 ::view-transition-old(.card-out) {
-  animation: var(--vt-exit) ease-in both vt-card-out;
+  animation: var(--t-press) var(--ease) both vt-card-out;
 }
 ::view-transition-group(.card-move) {
-  animation-duration: var(--vt-move);
+  animation-duration: var(--t-move);
   animation-timing-function: var(--ease);
 }
 
 /* Linha do carrinho removida. */
 ::view-transition-old(.row-out) {
-  animation: var(--t-state) ease-in both vt-row-out;
+  animation: var(--t-state) var(--ease) both vt-row-out;
 }
 ::view-transition-group(.row-move) {
   animation-duration: var(--t-move);
@@ -2473,7 +2482,7 @@ a.name:hover {
 .le-blink,
 .le-brow {
   will-change: transform;
-  transition: transform var(--t-blink) ease-in;
+  transition: transform var(--t-blink) var(--ease);
 }
 .le-blink {
   transform-origin: 50% 59.4%;
