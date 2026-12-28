@@ -5,11 +5,11 @@ import { formatBRL } from '@otilc/shared';
 import { AddToCart } from '@/components/add-to-cart';
 import { Condition, conditionLabel } from '@/components/condition';
 import { Gallery } from '@/components/gallery';
-import { BoltIcon, ClockIcon, ShieldIcon, SparkIcon } from '@/components/icons';
 import { ProductCard, pieceNumber } from '@/components/product-card';
 import { ApiError, getProduct, getProducts } from '@/lib/api';
 import { getBrand } from '@/lib/brand';
 import { PageTransition, ViewTransition } from '@/components/view-transition';
+import '../../compra.css';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 export default async function ProductPage({ params }: { params: Params }) {
-  const { features } = getBrand();
+  const { features, name } = getBrand();
   const product = await load((await params).slug);
   // "Mais peças" é um extra: se a lista falhar, a página do produto continua de pé.
   const related = await getProducts({ categoria: product.category.slug, pagina: 1 })
@@ -44,6 +44,7 @@ export default async function ProductPage({ params }: { params: Params }) {
     .catch(() => []);
   const num = pieceNumber(product.slug);
   const out = product.status !== 'ACTIVE';
+  const category = product.category.name.toLowerCase();
 
   return (
     <PageTransition>
@@ -65,48 +66,37 @@ export default async function ProductPage({ params }: { params: Params }) {
             <div className="info">
               <div className="kicker">
                 <span>{product.brand ?? product.category.name}</span>
-                {num && <span className="mono">{num}</span>}
+                {num && <span className="piece-number">{num}</span>}
               </div>
-              <h1>{product.name}</h1>
+              <h1 className={product.name.length > 45 ? 'long' : undefined}>{product.name}</h1>
               <div className="price-row">
                 <span className="big-price">{formatBRL(product.priceCents)}</span>
-                <span className="unique">
-                  <SparkIcon /> Peça única
-                </span>
+                <span className="unique">Peça única</span>
               </div>
+              <AddToCart product={product} />
               {features.condition && (
                 <div className="cond-box">
-                  <div className="label">
-                    <span className="muted">Condição</span>
-                    <strong>{conditionLabel(product.condition)}</strong>
-                  </div>
                   <Condition value={product.condition} large />
+                  <p>
+                    <strong>{conditionLabel(product.condition)}</strong>
+                    {product.condition !== null && `Condição medida pela ${name}, de 0 a 10.`}
+                  </p>
                 </div>
               )}
               {product.note && <p className="note">“{product.note}”</p>}
               {product.description && <p className="desc">{product.description}</p>}
-              <AddToCart product={product} />
               <ul className="perks">
                 <li>
-                  <ClockIcon />
-                  <span>
-                    <strong>Reserva de 30 minutos</strong>
-                    Ao finalizar o pedido, a peça sai da loja enquanto você paga.
-                  </span>
+                  <strong>Reserva de 30 minutos</strong>
+                  Ao finalizar o pedido, a peça sai da loja enquanto você paga.
                 </li>
                 <li>
-                  <BoltIcon />
-                  <span>
-                    <strong>Pix com confirmação automática</strong>A página confirma o pagamento
-                    sozinha, sem comprovante.
-                  </span>
+                  <strong>Pix com confirmação automática</strong>A página confirma o pagamento
+                  sozinha, sem comprovante.
                 </li>
                 <li>
-                  <ShieldIcon />
-                  <span>
-                    <strong>Pagamento pelo Mercado Pago</strong>O valor é calculado pela loja no
-                    servidor.
-                  </span>
+                  <strong>Pagamento pelo Mercado Pago</strong>Você paga no app do seu banco, sem
+                  criar conta na loja.
                 </li>
               </ul>
             </div>
@@ -117,14 +107,12 @@ export default async function ProductPage({ params }: { params: Params }) {
           <section className="related section" aria-labelledby="titulo-mais">
             <div className="wrap">
               <div className="section-head">
-                <h2 id="titulo-mais">
-                  Mais <em className="chrome-text">{product.category.name.toLowerCase()}</em>
-                </h2>
+                <h2 id="titulo-mais">Mais {category}</h2>
                 <Link href={`/?categoria=${product.category.slug}#pecas`} className="btn btn-ghost">
-                  Ver todos
+                  Ver tudo em {category}
                 </Link>
               </div>
-              <div className="grid" style={{ paddingTop: 0 }}>
+              <div className="grid">
                 {related.map((p) => (
                   <ViewTransition key={p.slug}>
                     <ProductCard product={p} showCondition={features.condition} />

@@ -12,8 +12,9 @@ export function Flow({ current }: { current: number }) {
           className={i < current ? 'done' : undefined}
           aria-current={i === current ? 'step' : undefined}
         >
-          <span className="n">{i < current ? <CheckIcon /> : i + 1}</span>
+          {i < current && <CheckIcon />}
           {label}
+          {i < current && <span className="sr-only">, etapa concluída</span>}
         </li>
       ))}
     </ol>

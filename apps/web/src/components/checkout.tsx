@@ -11,7 +11,7 @@ import {
   type OrderDto,
 } from '@otilc/shared';
 import { useCart } from './cart-context';
-import { ArrowIcon, ClockIcon, ShieldIcon } from './icons';
+import { Flow } from './flow';
 import { ShippingPicker, type ShippingSelection } from './shipping-picker';
 import { ViewTransition } from './view-transition';
 
@@ -33,6 +33,8 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
   const [shipping, setShipping] = useState<ShippingSelection | null>(null);
   const [shippingErrors, setShippingErrors] = useState<ShippingErrors>({});
   const [shippingReset, setShippingReset] = useState(0);
+  // Etapa mostrada: a pessoa sai do carrinho quando entra em qualquer campo dos dados.
+  const [step, setStep] = useState(0);
 
   if (order) {
     return (
@@ -64,7 +66,7 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
         <h2>Seu carrinho está vazio</h2>
         <p>As peças são únicas. Quando uma te chamar a atenção, ela vem para cá.</p>
         <Link href="/#pecas" className="btn btn-solid">
-          Ver o catálogo <ArrowIcon />
+          Ver as peças
         </Link>
       </div>
     );
@@ -73,7 +75,8 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setMessage(null);
-    const form = new FormData(e.currentTarget);
+    const formElement = e.currentTarget;
+    const form = new FormData(formElement);
     const input = {
       items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
       customer: {
@@ -109,6 +112,11 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
       }
       setErrors(next);
       setShippingErrors(nextShipping);
+      // O Finalizar pode estar longe do campo com erro: o foco leva a pessoa até ele.
+      requestAnimationFrame(() => {
+        const invalid = formElement.querySelector<HTMLElement>('[aria-invalid="true"]');
+        (invalid ?? formElement.querySelector<HTMLElement>('#cep'))?.focus();
+      });
       return;
     }
     setErrors({});
@@ -147,124 +155,135 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
   }
 
   return (
-    <div className="cart">
-      <div>
-        <ul className="cart-list" aria-label="Itens no carrinho">
-          {lines.map((l) => (
-            <ViewTransition key={l.variantId} exit="row-out" update="row-move" default="none">
-              <li className="cart-item">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {l.image ? <img src={l.image} alt="" width={88} height={110} /> : <span />}
-                <div className="details">
-                  <Link href={`/produto/${l.slug}`} className="name">
-                    {l.name}
-                  </Link>
-                  <span className="muted">Tamanho {l.size}</span>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => startTransition(() => remove(l.variantId))}
-                  >
-                    Remover
-                  </button>
-                </div>
-                <span className="price">{formatBRL(l.priceCents * l.quantity)}</span>
-              </li>
-            </ViewTransition>
-          ))}
-        </ul>
-        <p className="cart-note">
-          <ClockIcon />
-          <span>
+    <>
+      <Flow current={step} />
+      <form className="cart" onSubmit={onSubmit} noValidate>
+        <section className="cart-items" aria-label="Peças do carrinho">
+          <ul className="cart-list" aria-label="Itens no carrinho">
+            {lines.map((l) => (
+              <ViewTransition key={l.variantId} exit="row-out" update="row-move" default="none">
+                <li className="cart-item">
+                  <span className={`thumb${l.image ? '' : ' no-photo'}`}>
+                    {l.image && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={l.image}
+                        alt=""
+                        width={88}
+                        height={110}
+                        onError={(e) => e.currentTarget.parentElement?.classList.add('no-photo')}
+                      />
+                    )}
+                  </span>
+                  <div className="details">
+                    <Link href={`/produto/${l.slug}`} className="name">
+                      {l.name}
+                    </Link>
+                    <span className="muted">Tamanho {l.size}</span>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      aria-label={`Remover ${l.name}`}
+                      onClick={() => startTransition(() => remove(l.variantId))}
+                    >
+                      Remover
+                    </button>
+                  </div>
+                  <span className="price">{formatBRL(l.priceCents * l.quantity)}</span>
+                </li>
+              </ViewTransition>
+            ))}
+          </ul>
+        </section>
+
+        <div className="checkout-data" onFocusCapture={() => setStep(1)}>
+          <fieldset className="form-block">
+            <legend className="block-title">Seus dados</legend>
+            <p className="lead">Usamos só para identificar o pedido e falar com você sobre ele.</p>
+            {(
+              [
+                ['name', 'Nome', 'text', 'name'],
+                ['email', 'E-mail', 'email', 'email'],
+                ['phone', 'WhatsApp com DDD', 'tel', 'tel'],
+              ] as const
+            ).map(([name, label, type, autoComplete]) => (
+              <div className="field" key={name}>
+                <label htmlFor={name}>{label}</label>
+                <input
+                  id={name}
+                  name={name}
+                  type={type}
+                  autoComplete={autoComplete}
+                  required
+                  aria-invalid={errors[name] ? true : undefined}
+                  aria-describedby={errors[name] ? `${name}-erro` : undefined}
+                />
+                {errors[name] && (
+                  <span id={`${name}-erro`} className="error">
+                    {errors[name]}
+                  </span>
+                )}
+              </div>
+            ))}
+          </fieldset>
+
+          <ShippingPicker
+            items={lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity }))}
+            onChange={setShipping}
+            addressErrors={shippingErrors}
+            resetSignal={shippingReset}
+          />
+        </div>
+
+        <div className="checkout-total">
+          <dl className="sums">
+            <div className="total-line">
+              <dt>Subtotal</dt>
+              <dd>{formatBRL(subtotalCents)}</dd>
+            </div>
+            <div className="total-line">
+              <dt>
+                Frete
+                {shipping && (
+                  <small>
+                    {shipping.option.serviceName},{' '}
+                    {formatDeliveryDays(shipping.option.deliveryDays)}
+                  </small>
+                )}
+              </dt>
+              <dd>
+                {shipping
+                  ? shipping.option.priceCents === 0
+                    ? 'Grátis'
+                    : formatBRL(shipping.option.priceCents)
+                  : 'a calcular'}
+              </dd>
+            </div>
+            <div className="total-line total">
+              <dt>Total</dt>
+              <dd>{formatBRL(subtotalCents + (shipping?.option.priceCents ?? 0))}</dd>
+            </div>
+          </dl>
+
+          {message && (
+            <p className="alert error" role="alert">
+              {message}
+            </p>
+          )}
+
+          <button type="submit" className="btn btn-solid btn-block" disabled={sending}>
+            {sending ? 'Criando pedido…' : 'Finalizar pedido'}
+          </button>
+          <p className="fine">
             Ao finalizar, as peças ficam reservadas para você por 30 minutos enquanto o Pix não é
             pago. Depois disso voltam para a loja.
-          </span>
-        </p>
-      </div>
-
-      <form className="panel sticky" onSubmit={onSubmit} noValidate>
-        <h2>Seus dados</h2>
-        <p className="muted" style={{ margin: 0 }}>
-          Usamos só para identificar o pedido e falar com você sobre ele.
-        </p>
-
-        {(
-          [
-            ['name', 'Nome', 'text', 'name'],
-            ['email', 'E-mail', 'email', 'email'],
-            ['phone', 'WhatsApp com DDD', 'tel', 'tel'],
-          ] as const
-        ).map(([name, label, type, autoComplete]) => (
-          <div className="field" key={name}>
-            <label htmlFor={name}>{label}</label>
-            <input
-              id={name}
-              name={name}
-              type={type}
-              autoComplete={autoComplete}
-              required
-              aria-invalid={errors[name] ? true : undefined}
-              aria-describedby={errors[name] ? `${name}-erro` : undefined}
-            />
-            {errors[name] && (
-              <span id={`${name}-erro`} className="error">
-                {errors[name]}
-              </span>
-            )}
-          </div>
-        ))}
-
-        <ShippingPicker
-          items={lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity }))}
-          onChange={setShipping}
-          addressErrors={shippingErrors}
-          resetSignal={shippingReset}
-        />
-
-        {message && (
-          <p className="alert error" role="alert">
-            {message}
           </p>
-        )}
-
-        <dl className="sums" style={{ paddingTop: 18, borderTop: '1px solid var(--line)' }}>
-          <div className="total-line">
-            <dt>Subtotal</dt>
-            <dd>{formatBRL(subtotalCents)}</dd>
-          </div>
-          <div className="total-line">
-            <dt>
-              Frete
-              {shipping && (
-                <small className="muted">
-                  {' '}
-                  {shipping.option.serviceName}, {formatDeliveryDays(shipping.option.deliveryDays)}
-                </small>
-              )}
-            </dt>
-            <dd>
-              {shipping
-                ? shipping.option.priceCents === 0
-                  ? 'Grátis'
-                  : formatBRL(shipping.option.priceCents)
-                : 'a calcular'}
-            </dd>
-          </div>
-          <div className="total-line total">
-            <dt>Total</dt>
-            <dd>{formatBRL(subtotalCents + (shipping?.option.priceCents ?? 0))}</dd>
-          </div>
-        </dl>
-        <p className="muted" style={{ margin: 0, fontSize: 14 }}>
-          O valor final é confirmado pela loja ao criar o pedido.
-        </p>
-        <button type="submit" className="btn btn-solid btn-block" disabled={sending}>
-          {sending ? 'Criando pedido…' : 'Finalizar pedido'}
-        </button>
-        <p className="secure">
-          <ShieldIcon /> Pagamento por Pix, processado pelo Mercado Pago
-        </p>
+          <p className="fine">
+            O valor final é confirmado pela loja ao criar o pedido. Pagamento por Pix, processado
+            pelo Mercado Pago.
+          </p>
+        </div>
       </form>
-    </div>
+    </>
   );
 }

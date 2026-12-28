@@ -155,8 +155,8 @@ export function ShippingPicker({ items, onChange, addressErrors = {}, resetSigna
   const needsAddress = !!option && option.method !== 'pickup';
 
   return (
-    <fieldset className="shipping">
-      <legend>Entrega</legend>
+    <fieldset className="form-block">
+      <legend className="block-title">Entrega</legend>
       <div className="field">
         <label htmlFor="cep">CEP de entrega</label>
         <div className="copy-row">
@@ -231,12 +231,10 @@ export function ShippingPicker({ items, onChange, addressErrors = {}, resetSigna
               <span className="what">
                 <strong>
                   {o.serviceName}
-                  {o.carrierName ? ` · ${o.carrierName}` : ''}
+                  {o.carrierName ? ` (${o.carrierName})` : ''}
                 </strong>
-                <span className="muted">
-                  {formatDeliveryDays(o.deliveryDays)}
-                  {o.pickupAddress ? ` · ${o.pickupAddress}` : ''}
-                </span>
+                <span>{formatDeliveryDays(o.deliveryDays)}</span>
+                {o.pickupAddress && <span>{o.pickupAddress}</span>}
               </span>
               <span className="price">
                 {o.priceCents === 0 ? 'Grátis' : formatBRL(o.priceCents)}
@@ -245,20 +243,17 @@ export function ShippingPicker({ items, onChange, addressErrors = {}, resetSigna
           ))}
         </div>
       )}
-      {addressErrors.option && <span className="error">{addressErrors.option}</span>}
+      {addressErrors.option && <span className="error-text">{addressErrors.option}</span>}
 
       {needsAddress && quote && (
-        <div className="shipping-address">
-          <h3>Endereço de entrega</h3>
+        <div className="form-block" role="group" aria-label="Endereço de entrega">
           {lookingUp && <span className="muted">Buscando o endereço…</span>}
           {cepNotFound && (
             <span className="muted">Não achamos o endereço pelo CEP. Preencha à mão.</span>
           )}
-          <p className="muted" style={{ margin: 0 }}>
-            CEP {formatCep(quote.cep)}
-          </p>
+          <p className="lead">Endereço de entrega no CEP {formatCep(quote.cep)}</p>
           {ADDRESS_FIELDS.map(([name, label, autoComplete]) => (
-            <div className="field" key={name}>
+            <div className={`field field-${name}`} key={name}>
               <label htmlFor={`addr-${name}`}>{label}</label>
               <input
                 id={`addr-${name}`}
@@ -270,7 +265,7 @@ export function ShippingPicker({ items, onChange, addressErrors = {}, resetSigna
               {addressErrors[name] && <span className="error">{addressErrors[name]}</span>}
             </div>
           ))}
-          <div className="field">
+          <div className="field field-state">
             <label htmlFor="addr-state">UF</label>
             <select
               id="addr-state"

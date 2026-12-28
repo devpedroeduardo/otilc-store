@@ -4,18 +4,16 @@ import { formatBRL, formatDeliveryDays, type OrderDto } from '@otilc/shared';
 export function OrderSummary({ order }: { order: OrderDto }) {
   const { shipping } = order;
   return (
-    <section className="panel order-summary" aria-labelledby="titulo-resumo">
+    <section className="order-summary" aria-labelledby="titulo-resumo">
       <h2 id="titulo-resumo">Pedido nº {order.number}</h2>
-      <ul className="cart-list" aria-label="Itens do pedido">
+      <ul className="order-items" aria-label="Itens do pedido">
         {order.items.map((item) => (
-          <li key={item.variantId} className="cart-item">
-            <div className="details">
-              <span className="name">{item.productName}</span>
-              <span className="muted">
-                Tamanho {item.size} · {item.quantity} {item.quantity === 1 ? 'unidade' : 'unidades'}
-              </span>
-            </div>
+          <li key={item.variantId}>
+            <span className="name">{item.productName}</span>
             <span className="price">{formatBRL(item.unitPriceCents * item.quantity)}</span>
+            <span className="spec">
+              Tamanho {item.size}, {item.quantity} {item.quantity === 1 ? 'unidade' : 'unidades'}
+            </span>
           </li>
         ))}
       </ul>
@@ -28,8 +26,7 @@ export function OrderSummary({ order }: { order: OrderDto }) {
           <div className="total-line">
             <dt>
               Frete
-              <small className="muted">
-                {' '}
+              <small>
                 {shipping.serviceName}
                 {shipping.carrierName ? ` (${shipping.carrierName})` : ''},{' '}
                 {formatDeliveryDays(shipping.deliveryDays)}
@@ -44,9 +41,7 @@ export function OrderSummary({ order }: { order: OrderDto }) {
         </div>
       </dl>
       {shipping?.method === 'pickup' && shipping.pickupAddress && (
-        <p className="muted" style={{ margin: 0 }}>
-          Retirada em: {shipping.pickupAddress}
-        </p>
+        <p className="fine">Retirada em: {shipping.pickupAddress}</p>
       )}
     </section>
   );

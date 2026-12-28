@@ -6,10 +6,10 @@ export default function NotFound() {
   const brand = getBrand();
   const eye = brand.features.liveEye ? brand.assets.eye : undefined;
   return (
-    <>
+    <div className="store">
       <SiteHeader />
       <main id="conteudo" className="wrap lost">
-        {eye && (
+        {eye ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             className="brand-eye-static"
@@ -18,17 +18,18 @@ export default function NotFound() {
             width={900}
             height={712}
           />
+        ) : (
+          <span className="code" aria-hidden="true">
+            404
+          </span>
         )}
-        <span className="code chrome-text" aria-hidden="true">
-          404
-        </span>
         <h1 className="page-title">Não encontrado</h1>
-        <p className="muted">Essa página não existe ou a peça saiu do catálogo.</p>
+        <p>Essa página não existe ou a peça saiu do catálogo.</p>
         <Link href="/" className="btn btn-solid">
-          Ver o catálogo
+          Ver as peças
         </Link>
       </main>
       <SiteFooter />
-    </>
+    </div>
   );
 }
