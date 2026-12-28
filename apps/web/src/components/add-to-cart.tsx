@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { ProductDetailDto } from '@otilc/shared';
 import { useCart } from './cart-context';
-import { ArrowIcon, BagIcon, CheckIcon } from './icons';
+import { CheckIcon } from './icons';
 
 export function AddToCart({ product }: { product: ProductDetailDto }) {
   const { add, lines } = useCart();
@@ -61,11 +61,11 @@ export function AddToCart({ product }: { product: ProductDetailDto }) {
       </fieldset>
       {inCart ? (
         <Link href="/carrinho" className="btn btn-solid">
-          Ver carrinho <ArrowIcon />
+          Ver carrinho
         </Link>
       ) : (
         <button type="submit" className="btn btn-solid" disabled={!selected}>
-          <BagIcon /> Adicionar ao carrinho
+          Adicionar ao carrinho
         </button>
       )}
       <div aria-live="polite">

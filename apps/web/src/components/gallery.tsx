@@ -18,7 +18,12 @@ export function Gallery({
   const [index, setIndex] = useState(0);
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
   const current = images[index];
-  if (!current) return <div className="gallery single" />;
+  if (!current)
+    return (
+      <div className="gallery single">
+        <figure className="main no-photo" />
+      </div>
+    );
 
   return (
     <div className={`gallery${images.length > 1 ? '' : ' single'}`}>

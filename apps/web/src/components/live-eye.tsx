@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { EYE_SEEN_KEY, PIECE_ADDED_EVENT } from './eye-seen';
+import { EYE_LOWER, EYE_UPPER } from './eye-shape';
 
 /**
  * O olho da logo, vivo. As imagens da marca (`logo.webp`, `eye.webp`, ícones em `public/brands/`)
@@ -12,7 +14,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
  *
  * Interação: o globo segue o ponteiro (mouse ou dedo) e a pupila anda um pouco mais que ele,
  * como uma esfera girando. Pisca sozinho e ao clicar. No `hero`, passar o mouse deixa o globo
- * azul por um instante e ele volta a prata, como na história da marca.
+ * azul por um instante e ele volta a prata, como na história da marca. No `mark` (cabeçalho), o
+ * azul acende quando uma peça entra no carrinho.
+ * Na primeira chegada à home, o olho do `hero` se abre (CSS em globals.css, spec-047).
  * Com prefers-reduced-motion o olho fica parado, olhando para a frente.
  *
  * Desempenho: o cromado sai de filtros de luz do SVG, que são caros. Por isso o olho é uma pilha
@@ -24,8 +28,6 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 const VIEWBOX = { x: 20, y: -12, w: 472, h: 340 };
 const VB = `${VIEWBOX.x} ${VIEWBOX.y} ${VIEWBOX.w} ${VIEWBOX.h}`;
 
-const UPPER = 'M30 190 C110 36 402 36 482 190 C400 100 112 100 30 190Z';
-const LOWER = 'M30 190 C112 280 400 280 482 190 C402 350 110 350 30 190Z';
 const BROW = 'M84 128 C160 -6 352 -6 428 128 C352 36 160 36 84 128Z';
 /** Abertura do olho (bordas internas das pálpebras): o globo só aparece aqui dentro. */
 const OPENING = 'M30 190 C112 100 400 100 482 190 C400 282 112 282 30 190Z';
@@ -40,13 +42,27 @@ const OPENING_MASK = `url("data:image/svg+xml,${encodeURIComponent(
 /** Quanto o globo anda dentro da abertura (unidades do viewBox); a pupila anda PUPIL vezes isso. */
 const REACH = { hero: { x: 58, y: 16 }, mark: { x: 50, y: 12 } } as const;
 const PUPIL = 1.45;
+/** Quanto o azul fica aceso antes de voltar a prata, e a folga até a abertura acabar (ms). */
+const BLUE_MS = 600;
+const OPENING_MS = 1000;
 /** Fração do caminho até o alvo percorrida a cada 1/60 s (corrigida pelo tempo real do quadro). */
 const EASE = 0.14;
 
 type Variant = keyof typeof REACH;
 
 /** Cromado em tubo: desfoque do contorno vira relevo, com faixas de reflexo cinza neutro. */
-function ChromeFilter({ id, blur, height }: { id: string; blur: number; height: number }) {
+function ChromeFilter({
+  id,
+  blur,
+  height,
+  smooth = 0,
+}: {
+  id: string;
+  blur: number;
+  height: number;
+  /** Alisa as faixas depois da luz: em tamanho grande, o relevo de 8 bits aparece em degraus. */
+  smooth?: number;
+}) {
   const tone = '0.16 0.42 0.20 0.62 0.34 0.90';
   return (
     <filter id={id} x="-10%" y="-20%" width="120%" height="140%" colorInterpolationFilters="sRGB">
@@ -76,6 +92,7 @@ function ChromeFilter({ id, blur, height }: { id: string; blur: number; height: 
         <feDistantLight azimuth="225" elevation="50" />
       </feSpecularLighting>
       <feComposite in="band" in2="s" operator="arithmetic" k2="1" k3="0.55" result="c" />
+      {smooth > 0 && <feGaussianBlur in="c" stdDeviation={smooth} result="c" />}
       <feComposite in="c" in2="SourceAlpha" operator="in" />
     </filter>
   );
@@ -249,11 +266,32 @@ export function LiveEye({
     setBlinking(true);
     setTimeout(() => setBlinking(false), 160);
   };
-  const flashBlue = () => {
-    if (variant !== 'hero' || reducedMotion()) return;
+  const flashBlue = useCallback(() => {
+    if (reducedMotion()) return;
     setBlue(true);
-    setTimeout(() => setBlue(false), 900);
-  };
+    setTimeout(() => setBlue(false), BLUE_MS);
+  }, []);
+
+  useEffect(() => {
+    if (variant !== 'mark') return;
+    window.addEventListener(PIECE_ADDED_EVENT, flashBlue);
+    return () => window.removeEventListener(PIECE_ADDED_EVENT, flashBlue);
+  }, [variant, flashBlue]);
+
+  // A visita viu a abertura: a marca da aba vale para a próxima carga, e o atributo no <html>, para
+  // quem voltar à home sem recarregar. O timer não é limpo de propósito: sair da home no meio da
+  // abertura também conta como vista.
+  useEffect(() => {
+    if (variant !== 'hero') return;
+    try {
+      window.sessionStorage.setItem(EYE_SEEN_KEY, '1');
+    } catch {
+      // Armazenamento indisponível: a abertura se repete na próxima carga.
+    }
+    setTimeout(() => {
+      document.documentElement.dataset.eyeSeen = '';
+    }, OPENING_MS);
+  }, [variant]);
 
   const id = (name: string) => `${name}${uid}`;
 
@@ -270,10 +308,10 @@ export function LiveEye({
         .filter(Boolean)
         .join(' ')}
       aria-hidden="true"
-      onPointerEnter={flashBlue}
+      onPointerEnter={variant === 'hero' ? flashBlue : undefined}
       onClick={() => {
         blink();
-        flashBlue();
+        if (variant === 'hero') flashBlue();
       }}
     >
       <div className="le-blink">
@@ -308,11 +346,9 @@ export function LiveEye({
               />
               <Globe id={(n) => id(`s${n}`)} stops={SILVER} />
             </Layer>
-            {variant === 'hero' && (
-              <Layer className="le-globe-blue">
-                <Globe id={(n) => id(`b${n}`)} stops={BLUE} />
-              </Layer>
-            )}
+            <Layer className="le-globe-blue">
+              <Globe id={(n) => id(`b${n}`)} stops={BLUE} />
+            </Layer>
             <div ref={pupilRef} className="le-move">
               <Layer className="le-pupil">
                 <defs>
@@ -341,7 +377,12 @@ export function LiveEye({
 
         <Layer className="le-lids">
           <defs>
-            <ChromeFilter id={id('tube')} blur={10} height={14} />
+            <ChromeFilter
+              id={id('tube')}
+              blur={10}
+              height={14}
+              smooth={variant === 'hero' ? 1.6 : 0}
+            />
             {/* Sombra desenhada dentro do SVG (fica na imagem da camada). Um drop-shadow do CSS
                 seria refeito a cada quadro e travava o movimento do globo. */}
             <filter id={id('shadow')} x="-20%" y="-30%" width="140%" height="170%">
@@ -350,20 +391,25 @@ export function LiveEye({
           </defs>
           {variant === 'hero' && (
             <g transform="translate(0 20)" opacity=".5" filter={`url(#${id('shadow')})`}>
-              <path d={UPPER} />
-              <path d={LOWER} />
+              <path d={EYE_UPPER} />
+              <path d={EYE_LOWER} />
             </g>
           )}
           <g filter={`url(#${id('tube')})`}>
-            <path d={UPPER} />
-            <path d={LOWER} />
+            <path d={EYE_UPPER} />
+            <path d={EYE_LOWER} />
           </g>
         </Layer>
       </div>
 
       <Layer className="le-brow">
         <defs>
-          <ChromeFilter id={id('brow')} blur={10} height={14} />
+          <ChromeFilter
+            id={id('brow')}
+            blur={10}
+            height={14}
+            smooth={variant === 'hero' ? 1.6 : 0}
+          />
         </defs>
         {variant === 'hero' && (
           <path

@@ -48,7 +48,8 @@ function formatRemaining(ms: number): string {
   return `${minutes}:${seconds}`;
 }
 
-export function PedidoPix({ orderId }: { orderId: string }) {
+/** `eyeSrc` só vem quando a marca liga o olho vivo: ele acompanha o pagamento confirmado. */
+export function PedidoPix({ orderId, eyeSrc }: { orderId: string; eyeSrc?: string }) {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
@@ -138,7 +139,7 @@ export function PedidoPix({ orderId }: { orderId: string }) {
 
   const backLink = (
     <Link href="/" className="btn btn-ghost">
-      Voltar ao catálogo
+      Ver as peças
     </Link>
   );
 
@@ -157,7 +158,7 @@ export function PedidoPix({ orderId }: { orderId: string }) {
   if (view.kind === 'unavailable') {
     return (
       <div className="pay">
-        <div className="panel result bad">
+        <div className="result bad">
           <span className="badge-icon">
             <AlertIcon />
           </span>
@@ -165,13 +166,13 @@ export function PedidoPix({ orderId }: { orderId: string }) {
           <p className="alert error" role="alert">
             {pixErrorMessages.PIX_UNAVAILABLE}
           </p>
-          <p className="muted" style={{ margin: 0 }}>
-            Seu pedido continua reservado até o fim do prazo.
-          </p>
-          <button type="button" className="btn btn-solid" onClick={() => void start()}>
-            Tentar de novo
-          </button>
-          {backLink}
+          <p className="muted">Seu pedido continua reservado até o fim do prazo.</p>
+          <div className="actions">
+            <button type="button" className="btn btn-solid" onClick={() => void start()}>
+              Tentar de novo
+            </button>
+            {backLink}
+          </div>
         </div>
       </div>
     );
@@ -180,7 +181,7 @@ export function PedidoPix({ orderId }: { orderId: string }) {
   if (view.kind === 'notFound') {
     return (
       <div className="pay">
-        <div className="panel result bad">
+        <div className="result bad">
           <p className="alert error" role="alert">
             Não encontramos este pedido.
           </p>
@@ -193,7 +194,7 @@ export function PedidoPix({ orderId }: { orderId: string }) {
   if (view.kind === 'notPayable') {
     return (
       <div className="pay">
-        <div className="panel result bad">
+        <div className="result bad">
           <span className="badge-icon">
             <ClockIcon />
           </span>
@@ -210,14 +211,16 @@ export function PedidoPix({ orderId }: { orderId: string }) {
   if (view.kind === 'failed') {
     return (
       <div className="pay">
-        <div className="panel result bad">
+        <div className="result bad">
           <p className="alert error" role="alert">
             {view.message}
           </p>
-          <button type="button" className="btn btn-solid" onClick={() => void start()}>
-            Tentar de novo
-          </button>
-          {backLink}
+          <div className="actions">
+            <button type="button" className="btn btn-solid" onClick={() => void start()}>
+              Tentar de novo
+            </button>
+            {backLink}
+          </div>
         </div>
       </div>
     );
@@ -228,17 +231,21 @@ export function PedidoPix({ orderId }: { orderId: string }) {
   if (paid) {
     return (
       <div className="pay">
-        <div className="panel result ok" role="status">
+        <div className="result ok" role="status">
           <span className="badge-icon">
             <CheckIcon />
           </span>
           <h2>Pagamento confirmado</h2>
-          <p className="alert ok">Recebemos o seu Pix de {formatBRL(c.amountCents)}. Obrigado!</p>
-          <p className="muted" style={{ margin: 0 }}>
+          <p>Recebemos o seu Pix de {formatBRL(c.amountCents)}. Obrigado!</p>
+          <p className="muted">
             A peça agora é sua. Guarde o link desta página para consultar o pedido.
           </p>
           {backLink}
         </div>
+        {eyeSrc && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="brand-eye-static" src={eyeSrc} alt="" width={900} height={712} />
+        )}
       </div>
     );
   }
@@ -246,7 +253,7 @@ export function PedidoPix({ orderId }: { orderId: string }) {
   if (expired) {
     return (
       <div className="pay">
-        <div className="panel result bad" role="status">
+        <div className="result bad" role="status">
           <span className="badge-icon">
             <ClockIcon />
           </span>
@@ -261,7 +268,7 @@ export function PedidoPix({ orderId }: { orderId: string }) {
   if (failedCharge) {
     return (
       <div className="pay">
-        <div className="panel result bad">
+        <div className="result bad">
           <span className="badge-icon">
             <AlertIcon />
           </span>
@@ -269,10 +276,12 @@ export function PedidoPix({ orderId }: { orderId: string }) {
           <p className="alert error" role="alert">
             O Pix não foi concluído. Você ainda pode gerar um novo dentro do prazo.
           </p>
-          <button type="button" className="btn btn-solid" onClick={() => void start()}>
-            Gerar novo Pix
-          </button>
-          {backLink}
+          <div className="actions">
+            <button type="button" className="btn btn-solid" onClick={() => void start()}>
+              Gerar novo Pix
+            </button>
+            {backLink}
+          </div>
         </div>
       </div>
     );
@@ -282,37 +291,31 @@ export function PedidoPix({ orderId }: { orderId: string }) {
 
   return (
     <div className="pay">
-      <div className="panel">
+      <div className="pay-status">
         <h2>Aguardando pagamento</h2>
-        <div className="total">
-          <span>Total</span>
-          <span>{formatBRL(c.amountCents)}</span>
-        </div>
+        <p className="pay-amount">
+          Total <strong>{formatBRL(c.amountCents)}</strong>
+        </p>
         <div className={`countdown${remaining < 5 * 60_000 ? ' late' : ''}`}>
           <p>
             Tempo restante para pagar: <time>{formatRemaining(remaining)}</time>
           </p>
           <div className="meter" aria-hidden="true">
-            <i style={{ width: `${share * 100}%` }} />
+            <i style={{ transform: `scaleX(${share})` }} />
           </div>
         </div>
         <span className="waiting">
           <span className="spinner" aria-hidden="true" />A confirmação aparece aqui sozinha.
         </span>
-        <ol className="how-to">
-          <li>Abra o app do seu banco e escolha pagar com Pix.</li>
-          <li>Leia o QR code ou cole o código copia e cola.</li>
-          <li>Confira o valor e confirme. Não feche esta página.</li>
-        </ol>
       </div>
-      <div className="panel">
+      <div className="pay-code">
         <div className="qr">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={`data:image/png;base64,${c.qrCodeBase64}`}
             alt="QR code do Pix"
-            width={240}
-            height={240}
+            width={288}
+            height={288}
           />
         </div>
         <div className="field">
@@ -328,12 +331,22 @@ export function PedidoPix({ orderId }: { orderId: string }) {
               <CopyIcon /> Copiar
             </button>
           </div>
+          <span role="status" className={copied === 'ok' ? 'added' : 'muted'}>
+            {copied === 'ok' && (
+              <>
+                <CheckIcon /> Código copiado.
+              </>
+            )}
+            {copied === 'fail' &&
+              'Não foi possível copiar. Selecione o código e copie manualmente.'}
+          </span>
         </div>
-        <span role="status" className={copied === 'ok' ? 'added' : 'muted'}>
-          {copied === 'ok' && 'Código copiado.'}
-          {copied === 'fail' && 'Não foi possível copiar. Selecione o código e copie manualmente.'}
-        </span>
       </div>
+      <ol className="how-to">
+        <li>Abra o app do seu banco e escolha pagar com Pix.</li>
+        <li>Leia o QR code ou cole o código copia e cola.</li>
+        <li>Confira o valor e confirme. Não feche esta página.</li>
+      </ol>
     </div>
   );
 }

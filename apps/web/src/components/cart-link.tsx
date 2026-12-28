@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useCart } from './cart-context';
+import { PIECE_ADDED_EVENT } from './eye-seen';
 import { BagIcon } from './icons';
 
 export function CartLink() {
@@ -13,18 +14,18 @@ export function CartLink() {
   const [bump, setBump] = useState(false);
   useEffect(() => {
     if (!ready) return;
-    if (previous.current !== null && count > previous.current) setBump(true);
+    if (previous.current !== null && count > previous.current) {
+      setBump(true);
+      window.dispatchEvent(new Event(PIECE_ADDED_EVENT));
+    }
     previous.current = count;
   }, [count, ready]);
 
   return (
     <Link href="/carrinho" className="cart-link" aria-label={`Carrinho, ${shown} item(ns)`}>
       <BagIcon />
-      <span className="label mono">Carrinho</span>
-      <span
-        className={`cart-count mono${bump ? ' bump' : ''}`}
-        onAnimationEnd={() => setBump(false)}
-      >
+      <span className="label">Carrinho</span>
+      <span className={`cart-count${bump ? ' bump' : ''}`} onAnimationEnd={() => setBump(false)}>
         {shown}
       </span>
     </Link>

@@ -6,6 +6,7 @@ import { PageTransition } from '@/components/view-transition';
 import { PedidoPix } from '@/components/pedido-pix';
 import { OrderSummary } from '@/components/order-summary';
 import { getOrder } from '@/lib/api';
+import { brandAsset, getBrand } from '@/lib/brand';
 
 export const metadata: Metadata = { title: 'Pagamento do pedido' };
 
@@ -14,14 +15,16 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   // Mesmo uuid do contrato: id malformado nem chega à API.
   if (!pixChargeSchema.shape.orderId.safeParse(id).success) notFound();
   const order = await getOrder(id);
+  const brand = getBrand();
+  const eye = brand.features.liveEye ? brand.assets.eye : undefined;
 
   return (
     <PageTransition>
       <div className="wrap">
-        <Flow current={2} />
         <h1 className="page-title">Pagamento do pedido</h1>
+        <Flow current={2} />
+        <PedidoPix orderId={id} eyeSrc={eye ? brandAsset(brand, eye) : undefined} />
         {order && <OrderSummary order={order} />}
-        <PedidoPix orderId={id} />
       </div>
     </PageTransition>
   );

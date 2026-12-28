@@ -5,7 +5,6 @@ import {
   type CatalogSort,
   type ProductListItemDto,
 } from '@otilc/shared';
-import { ArrowIcon } from '@/components/icons';
 import { ProductCard } from '@/components/product-card';
 import { getCategories, getProducts } from '@/lib/api';
 import { PageTransition, ViewTransition } from '@/components/view-transition';
@@ -35,7 +34,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
   const [categories, catalog, all] = await Promise.all([
     getCategories(),
     getProducts({ categoria, ordem, pagina: 1 }),
-    // O topo e a faixa mostram o drop inteiro, mesmo com um filtro aplicado.
+    // O topo e os números mostram o drop inteiro, mesmo com um filtro aplicado.
     categoria || ordem !== 'destaque'
       ? getProducts({ ordem: 'destaque', pagina: 1 })
       : Promise.resolve(null),
@@ -62,25 +61,6 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
     return s ? `/?${s}` : '/';
   };
 
-  const facts = [
-    <>
-      <strong>{drop.total}</strong> peças no drop
-    </>,
-    complete ? (
-      <>
-        <strong>{available}</strong> disponíveis agora
-      </>
-    ) : null,
-    <>Uma unidade de cada</>,
-    cheapest !== null ? (
-      <>
-        A partir de <strong>{formatBRL(cheapest)}</strong>
-      </>
-    ) : null,
-    <>Pix com confirmação automática</>,
-    <>Reserva de 30 minutos no pedido</>,
-  ].filter(Boolean);
-
   return (
     <PageTransition>
       <div>
@@ -89,57 +69,60 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
           aria-labelledby="titulo-hero"
         >
           <div className="wrap">
-            <div className="hero-copy">
-              <span className="drop-tag">
-                <span className="dot" aria-hidden="true" />
-                {copy.heroTag}
-              </span>
-              <h1 id="titulo-hero">
-                {copy.heroTitle}
-                {copy.heroHighlight && (
-                  <>
-                    {' '}
-                    <em className="chrome-text">{copy.heroHighlight}</em>
-                  </>
-                )}
-              </h1>
-              <p className="lede">{copy.heroLede}</p>
-              <div className="hero-actions">
-                <a href="#pecas" className="btn btn-solid">
-                  Ver as peças <ArrowIcon />
-                </a>
-                <a href="#como-comprar" className="btn btn-ghost">
-                  Como comprar
-                </a>
-              </div>
-            </div>
-
             {features.liveEye && (
               <div className="hero-eye">
                 <LiveEye variant="hero" />
               </div>
             )}
+            <h1 id="titulo-hero">
+              {copy.heroTitle}
+              {copy.heroHighlight && (
+                <>
+                  {' '}
+                  <em className="chrome-text">{copy.heroHighlight}</em>
+                </>
+              )}
+            </h1>
+            <div className="hero-side">
+              <p className="lede">
+                <strong>{copy.heroTag}.</strong> {copy.heroLede}
+              </p>
+              <div className="hero-actions">
+                <a href="#pecas" className="btn btn-solid">
+                  Ver as peças
+                </a>
+                <a href="#como-comprar" className="text-link">
+                  Como comprar
+                </a>
+              </div>
+            </div>
           </div>
         </section>
 
-        <div className="ticker" aria-label="Sobre o drop">
-          <div className="ticker-track">
-            {[0, 1].map((copy) => (
-              <ul key={copy} aria-hidden={copy === 1 ? true : undefined}>
-                {[...facts, ...facts].map((fact, i) => (
-                  <li key={i}>{fact}</li>
-                ))}
-              </ul>
-            ))}
-          </div>
-        </div>
+        <section className="facts" aria-label="Sobre o drop">
+          <ul className="wrap">
+            <li>
+              <strong>{drop.total}</strong> peças no drop
+            </li>
+            {complete && (
+              <li>
+                <strong>{available}</strong> disponíveis agora
+              </li>
+            )}
+            <li>Uma unidade de cada</li>
+            {cheapest !== null && (
+              <li>
+                A partir de <strong>{formatBRL(cheapest)}</strong>
+              </li>
+            )}
+            <li>Pix com confirmação automática</li>
+            <li>Reserva de 30 minutos no pedido</li>
+          </ul>
+        </section>
 
         <section className="wrap section" id="pecas" aria-labelledby="titulo-catalogo">
           <div className="section-head">
-            <h2 id="titulo-catalogo">
-              {activeCategory ? activeCategory.name : 'As peças'}
-              <span className="count">{catalog.total}</span>
-            </h2>
+            <h2 id="titulo-catalogo">{activeCategory ? activeCategory.name : 'As peças'}</h2>
             <p>Peça vendida continua na grade em cinza, para você ver o que já passou por aqui.</p>
           </div>
           <div className="toolbar">
@@ -215,9 +198,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
         <section className="how section" id="como-comprar" aria-labelledby="titulo-como">
           <div className="wrap">
             <div className="section-head">
-              <h2 id="titulo-como">
-                Como <em className="chrome-text">comprar</em>
-              </h2>
+              <h2 id="titulo-como">Como comprar</h2>
               <p>Sem cadastro e sem senha. Você só precisa de um app de banco com Pix.</p>
             </div>
             <ol className="steps">
