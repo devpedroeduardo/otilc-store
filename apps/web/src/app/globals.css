@@ -869,9 +869,18 @@ em,
 .facts strong {
   color: var(--bone);
 }
-@media (min-width: 900px) {
+@media (min-width: 720px) {
   .facts ul {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
     justify-content: space-between;
+  }
+}
+/* Seis fatos em uma linha só quando cabem; antes disso, duas linhas de três. */
+@media (min-width: 1360px) {
+  .facts ul {
+    grid-template-columns: repeat(6, auto);
+    gap: 12px;
   }
 }
 
@@ -2091,11 +2100,12 @@ a.name:hover {
   display: grid;
   place-items: center;
   justify-self: start;
+  width: min(100%, 320px);
   padding: 16px;
   background: #fff;
 }
 .qr img {
-  width: min(100%, 288px);
+  width: 100%;
   height: auto;
   image-rendering: pixelated;
 }
