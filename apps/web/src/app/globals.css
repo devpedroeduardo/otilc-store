@@ -1205,7 +1205,8 @@ em,
   font-size: clamp(32px, 4.4vw, 56px);
   font-stretch: 66%;
   font-weight: 900;
-  line-height: 1.02;
+  /* Com menos que isto, o acento da linha cortada (Ã, Ó) aparece embaixo da terceira. */
+  line-height: 1.16;
   text-transform: uppercase;
 }
 .store .card.wide .price {
