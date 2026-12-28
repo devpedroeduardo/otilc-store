@@ -15,6 +15,7 @@
   --t-move: 280ms;
   --t-open: 950ms;
   --t-blink: 70ms;
+  --t-confirm: 1100ms;
   --vt-share: 380ms;
   /* Troca de abas do painel (spec-037). */
   --vt-exit: 160ms;
@@ -678,6 +679,11 @@ em,
 }
 
 /* ---------- Botões e avisos da loja ---------- */
+/* Um cinza só para texto de apoio. O mais escuro (--ash) fica para o que está fora de uso: peça
+   vendida, tamanho esgotado e exemplo dentro do campo. */
+.store .muted {
+  color: var(--bone-2);
+}
 .store .btn {
   min-height: 52px;
   padding: 12px 24px;
@@ -1134,6 +1140,10 @@ em,
 }
 .store .meta h3 {
   grid-column: 1 / -1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   margin: 0;
   font-size: 18px;
   font-stretch: 88%;
@@ -1172,7 +1182,7 @@ em,
   font-size: clamp(32px, 4.4vw, 56px);
   font-stretch: 66%;
   font-weight: 900;
-  line-height: 0.95;
+  line-height: 1.02;
   text-transform: uppercase;
 }
 .store .card.wide .price {
@@ -1355,7 +1365,6 @@ em,
 /* ---------- Página do produto ---------- */
 .crumbs {
   display: flex;
-  flex-wrap: wrap;
   gap: 0 8px;
   margin: 0;
   padding: 10px 0;
@@ -1364,15 +1373,21 @@ em,
   color: var(--bone-2);
 }
 .crumbs li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  flex: none;
 }
 .crumbs li + li::before {
   content: '/';
+  margin-right: 8px;
   color: var(--ash);
+}
+/* O nome completo está no título logo abaixo: aqui ele fica em uma linha. */
+.crumbs [aria-current] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding-block: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .crumbs a {
   display: inline-block;
@@ -1487,6 +1502,12 @@ em,
   line-height: 1.02;
   letter-spacing: -0.03em;
   text-transform: none;
+}
+/* Nome comprido: letra menor, para o preço e o botão continuarem perto do topo. */
+.store .product h1.long {
+  font-size: clamp(30px, 3.2vw, 44px);
+  line-height: 1;
+  overflow-wrap: break-word;
 }
 .price-row {
   display: flex;
@@ -1665,7 +1686,7 @@ em,
 .flow li {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding-top: 11px;
   border-top: 3px solid var(--line-2);
@@ -1679,8 +1700,17 @@ em,
   color: var(--bone);
   font-weight: 700;
 }
+@media (max-width: 479px) {
+  .flow {
+    font-size: 14px;
+  }
+  .flow li {
+    gap: 3px;
+  }
+}
 .flow svg {
   flex: none;
+  margin-top: 1.5px;
   width: 16px;
   height: 16px;
 }
@@ -1721,11 +1751,12 @@ em,
   padding: 0;
   list-style: none;
 }
+/* O preço desce para a linha de baixo quando sobraria pouco espaço para o nome. */
 .cart-item {
-  display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) auto;
-  gap: 16px;
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: flex-start;
   padding-block: 16px;
   border-top: 1px solid var(--line);
 }
@@ -1735,9 +1766,14 @@ em,
 }
 .cart-item .thumb {
   position: relative;
+  flex: none;
+  width: 84px;
   aspect-ratio: 4 / 5;
   overflow: hidden;
   background: var(--ink-3);
+}
+.cart-item .thumb.no-photo img {
+  display: none;
 }
 .cart-item .thumb.no-photo::before {
   font-size: 13px;
@@ -1749,9 +1785,18 @@ em,
 }
 .cart-item .details {
   display: grid;
+  flex: 1 1 120px;
+  min-width: 0;
   justify-items: start;
 }
+.cart-item .price {
+  margin-left: auto;
+}
 .cart-item .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   font-size: 19px;
   font-stretch: 88%;
   font-weight: 700;
@@ -1929,9 +1974,10 @@ a.name:hover {
 }
 .total-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 16px;
+  gap: 0 16px;
 }
 .total-line dt {
   min-width: 0;
@@ -2131,7 +2177,7 @@ a.name:hover {
 .result p {
   margin: 0;
 }
-.pay > .brand-eye-static {
+.paid-eye {
   width: min(100%, 440px);
 }
 .result .actions {
@@ -2564,6 +2610,20 @@ html:not([data-eye-seen]) .live-eye-hero .le-globe-blue {
     opacity: 0;
   }
 }
+/* Pagamento confirmado: a íris acende em azul e volta a prata, uma vez. */
+.live-eye-paid .le-globe-blue {
+  animation: eye-confirm var(--t-confirm) var(--ease) var(--t-state) both;
+}
+@keyframes eye-confirm {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  22%,
+  55% {
+    opacity: 1;
+  }
+}
 /* Sem filter/drop-shadow do CSS aqui: a sombra é desenhada dentro do SVG das pálpebras. */
 .logo-mark {
   display: inline-flex;
@@ -2586,7 +2646,8 @@ html:not([data-eye-seen]) .live-eye-hero .le-globe-blue {
   }
   html:not([data-eye-seen]) .live-eye-hero .le-blink,
   html:not([data-eye-seen]) .live-eye-hero .le-brow,
-  html:not([data-eye-seen]) .live-eye-hero .le-globe-blue {
+  html:not([data-eye-seen]) .live-eye-hero .le-globe-blue,
+  .live-eye-paid .le-globe-blue {
     animation: none;
   }
 }

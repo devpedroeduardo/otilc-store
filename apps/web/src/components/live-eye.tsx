@@ -15,7 +15,8 @@ import { EYE_LOWER, EYE_UPPER } from './eye-shape';
  * Interação: o globo segue o ponteiro (mouse ou dedo) e a pupila anda um pouco mais que ele,
  * como uma esfera girando. Pisca sozinho e ao clicar. No `hero`, passar o mouse deixa o globo
  * azul por um instante e ele volta a prata, como na história da marca. No `mark` (cabeçalho), o
- * azul acende quando uma peça entra no carrinho.
+ * azul acende quando uma peça entra no carrinho. No `paid`, acende uma vez, no pagamento confirmado
+ * (CSS em globals.css).
  * Na primeira chegada à home, o olho do `hero` se abre (CSS em globals.css, spec-047).
  * Com prefers-reduced-motion o olho fica parado, olhando para a frente.
  *
@@ -40,7 +41,7 @@ const OPENING_MASK = `url("data:image/svg+xml,${encodeURIComponent(
 )}")`;
 
 /** Quanto o globo anda dentro da abertura (unidades do viewBox); a pupila anda PUPIL vezes isso. */
-const REACH = { hero: { x: 58, y: 16 }, mark: { x: 50, y: 12 } } as const;
+const REACH = { hero: { x: 58, y: 16 }, paid: { x: 58, y: 16 }, mark: { x: 50, y: 12 } } as const;
 const PUPIL = 1.45;
 /** Quanto o azul fica aceso antes de voltar a prata, e a folga até a abertura acabar (ms). */
 const BLUE_MS = 600;
@@ -294,6 +295,8 @@ export function LiveEye({
   }, [variant]);
 
   const id = (name: string) => `${name}${uid}`;
+  // Em tamanho grande, o cromado é alisado e o olho ganha sombra.
+  const large = variant !== 'mark';
 
   return (
     <div
@@ -377,19 +380,14 @@ export function LiveEye({
 
         <Layer className="le-lids">
           <defs>
-            <ChromeFilter
-              id={id('tube')}
-              blur={10}
-              height={14}
-              smooth={variant === 'hero' ? 1.6 : 0}
-            />
+            <ChromeFilter id={id('tube')} blur={10} height={14} smooth={large ? 1.6 : 0} />
             {/* Sombra desenhada dentro do SVG (fica na imagem da camada). Um drop-shadow do CSS
                 seria refeito a cada quadro e travava o movimento do globo. */}
             <filter id={id('shadow')} x="-20%" y="-30%" width="140%" height="170%">
               <feGaussianBlur stdDeviation="12" />
             </filter>
           </defs>
-          {variant === 'hero' && (
+          {large && (
             <g transform="translate(0 20)" opacity=".5" filter={`url(#${id('shadow')})`}>
               <path d={EYE_UPPER} />
               <path d={EYE_LOWER} />
@@ -404,14 +402,9 @@ export function LiveEye({
 
       <Layer className="le-brow">
         <defs>
-          <ChromeFilter
-            id={id('brow')}
-            blur={10}
-            height={14}
-            smooth={variant === 'hero' ? 1.6 : 0}
-          />
+          <ChromeFilter id={id('brow')} blur={10} height={14} smooth={large ? 1.6 : 0} />
         </defs>
-        {variant === 'hero' && (
+        {large && (
           <path
             d={BROW}
             transform="translate(0 20)"

@@ -164,8 +164,16 @@ export function Checkout({ eyeSrc }: { eyeSrc?: string }) {
               <ViewTransition key={l.variantId} exit="row-out" update="row-move" default="none">
                 <li className="cart-item">
                   <span className={`thumb${l.image ? '' : ' no-photo'}`}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {l.image && <img src={l.image} alt="" width={88} height={110} />}
+                    {l.image && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={l.image}
+                        alt=""
+                        width={88}
+                        height={110}
+                        onError={(e) => e.currentTarget.parentElement?.classList.add('no-photo')}
+                      />
+                    )}
                   </span>
                   <div className="details">
                     <Link href={`/produto/${l.slug}`} className="name">

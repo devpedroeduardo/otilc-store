@@ -212,8 +212,8 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
               <li>
                 <h3>Pague com Pix</h3>
                 <p>
-                  Leia o QR code ou use o copia e cola no app do seu banco. O valor é calculado pela
-                  loja, não pelo navegador.
+                  Leia o QR code ou use o copia e cola no app do seu banco. Confira o valor antes de
+                  confirmar.
                 </p>
               </li>
               <li>

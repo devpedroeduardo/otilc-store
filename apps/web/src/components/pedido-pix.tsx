@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatBRL, pixErrorMessages, type PixChargeDto } from '@otilc/shared';
 import { createPixCharge, getPixCharge, type PixResult } from '@/lib/api';
 import { AlertIcon, CheckIcon, ClockIcon, CopyIcon } from './icons';
+import { LiveEye } from './live-eye';
 
 const POLL_MS = 5_000;
 /** Prazo da reserva do pedido, usado só para a barra de tempo. */
@@ -48,8 +49,19 @@ function formatRemaining(ms: number): string {
   return `${minutes}:${seconds}`;
 }
 
-/** `eyeSrc` só vem quando a marca liga o olho vivo: ele acompanha o pagamento confirmado. */
-export function PedidoPix({ orderId, eyeSrc }: { orderId: string; eyeSrc?: string }) {
+/**
+ * `liveEye` vem da marca: com ele, o olho acende azul uma vez no pagamento confirmado. `onPaid`
+ * avisa quem mostra o título e as etapas.
+ */
+export function PedidoPix({
+  orderId,
+  liveEye,
+  onPaid,
+}: {
+  orderId: string;
+  liveEye?: boolean;
+  onPaid?: () => void;
+}) {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
@@ -82,6 +94,9 @@ export function PedidoPix({ orderId, eyeSrc }: { orderId: string; eyeSrc?: strin
 
   const charge = view.kind === 'charge' ? view.charge : null;
   const paid = charge?.orderStatus === 'PAID' || charge?.orderStatus === 'SHIPPED';
+  useEffect(() => {
+    if (paid) onPaid?.();
+  }, [paid, onPaid]);
   const expiresAtMs = charge ? new Date(charge.expiresAt).getTime() : 0;
   const remaining = expiresAtMs - now;
   const expired = !!charge && !paid && (charge.orderStatus !== 'PENDING_PAYMENT' || remaining <= 0);
@@ -242,10 +257,7 @@ export function PedidoPix({ orderId, eyeSrc }: { orderId: string; eyeSrc?: strin
           </p>
           {backLink}
         </div>
-        {eyeSrc && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="brand-eye-static" src={eyeSrc} alt="" width={900} height={712} />
-        )}
+        {liveEye && <LiveEye variant="paid" className="paid-eye" />}
       </div>
     );
   }

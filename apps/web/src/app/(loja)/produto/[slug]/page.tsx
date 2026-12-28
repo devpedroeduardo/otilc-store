@@ -67,7 +67,7 @@ export default async function ProductPage({ params }: { params: Params }) {
                 <span>{product.brand ?? product.category.name}</span>
                 {num && <span className="piece-number">{num}</span>}
               </div>
-              <h1>{product.name}</h1>
+              <h1 className={product.name.length > 45 ? 'long' : undefined}>{product.name}</h1>
               <div className="price-row">
                 <span className="big-price">{formatBRL(product.priceCents)}</span>
                 <span className="unique">Peça única</span>
@@ -94,8 +94,8 @@ export default async function ProductPage({ params }: { params: Params }) {
                   sozinha, sem comprovante.
                 </li>
                 <li>
-                  <strong>Pagamento pelo Mercado Pago</strong>O valor é calculado pela loja no
-                  servidor.
+                  <strong>Pagamento pelo Mercado Pago</strong>Você paga no app do seu banco, sem
+                  criar conta na loja.
                 </li>
               </ul>
             </div>
