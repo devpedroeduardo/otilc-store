@@ -789,6 +789,29 @@ em,
   letter-spacing: -0.015em;
   text-transform: uppercase;
 }
+/* Enquanto as fontes da marca não chegam, o título usa letras do sistema com a mesma largura. Sem
+   isso, a letra larga passaria por cima do botão no computador e da borda da tela no celular. */
+@font-face {
+  font-family: 'Reserva do título';
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('Roboto Bold');
+  font-weight: 100 900;
+  size-adjust: 76%;
+}
+@font-face {
+  font-family: 'Reserva da itálica';
+  src:
+    local('Times New Roman Italic'), local('TimesNewRomanPS-ItalicMT'),
+    local('Liberation Serif Italic'), local('Noto Serif Italic');
+  font-style: italic;
+  size-adjust: 90%;
+}
+.hero:not(.hero-plain) h1 {
+  font-family: 'Archivo', 'Reserva do título', var(--f-display);
+}
+.hero:not(.hero-plain) h1 em {
+  font-family: 'Instrument Serif', 'Reserva da itálica', var(--f-serif);
+}
 .hero h1 em {
   font-size: 0.94em;
   letter-spacing: -0.02em;

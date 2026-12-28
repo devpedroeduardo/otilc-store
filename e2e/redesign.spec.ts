@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { releaseOrder } from './support/db';
 import { createOrder } from './support/flows';
 import {
+  expectNoSideScroll,
   expectPaidScreen,
   expectReadableWithoutJs,
   expectScreensFit,
@@ -39,6 +40,24 @@ test('home e produto são legíveis sem JavaScript', async ({ browser, baseURL }
     price: /R\$/,
   });
 });
+
+for (const size of SIZES) {
+  test(`topo da home cabe em ${size.width} px antes de as fontes chegarem`, async ({ page }) => {
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expectNoSideScroll(page, 'home sem as fontes da marca');
+    const boxes = await page.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector('.hero h1')!);
+      const title = range.getBoundingClientRect();
+      const text = document.querySelector('.hero .lede')!.getBoundingClientRect();
+      return { right: title.right, bottom: title.bottom, left: text.left, top: text.top };
+    });
+    expect(boxes.right <= boxes.left || boxes.bottom <= boxes.top).toBe(true);
+    expect(boxes.right).toBeLessThanOrEqual(size.width);
+  });
+}
 
 /** Guarda, em cada página carregada, quando a pálpebra do topo começa a abrir e quanto tudo dura. */
 async function watchOpening(
