@@ -9,6 +9,7 @@ import { ProductCard, pieceNumber } from '@/components/product-card';
 import { ApiError, getProduct, getProducts } from '@/lib/api';
 import { getBrand } from '@/lib/brand';
 import { PageTransition, ViewTransition } from '@/components/view-transition';
+import '../../compra.css';
 
 export const dynamic = 'force-dynamic';
 

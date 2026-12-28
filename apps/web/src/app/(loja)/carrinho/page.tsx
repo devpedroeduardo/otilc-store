@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Checkout } from '@/components/checkout';
 import { PageTransition } from '@/components/view-transition';
 import { brandAsset, getBrand } from '@/lib/brand';
+import '../compra.css';
 
 export const metadata: Metadata = { title: 'Carrinho' };
 

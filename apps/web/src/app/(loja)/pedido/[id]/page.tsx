@@ -6,6 +6,7 @@ import { OrderPayment } from '@/components/order-payment';
 import { OrderSummary } from '@/components/order-summary';
 import { getOrder } from '@/lib/api';
 import { getBrand } from '@/lib/brand';
+import '../../compra.css';
 
 export const metadata: Metadata = { title: 'Seu pedido' };
 
